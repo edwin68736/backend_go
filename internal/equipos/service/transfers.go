@@ -45,9 +45,11 @@ type ProductLine struct {
 	ProductID uint   `json:"product_id"`
 	Code      string `json:"code"`
 	Name      string `json:"name"`
-	Quantity  int    `json:"quantity"`
-	Sent      int    `json:"sent,omitempty"`    // requerimientos: ya enviado
-	Pending   int    `json:"pending,omitempty"` // requerimientos: falta enviar
+	// ProductNotes nota del catálogo (p. ej. el tipo de conexión del equipo); se imprime en los documentos firmables.
+	ProductNotes string `json:"product_notes"`
+	Quantity     int    `json:"quantity"`
+	Sent         int    `json:"sent,omitempty"`    // requerimientos: ya enviado
+	Pending      int    `json:"pending,omitempty"` // requerimientos: falta enviar
 }
 
 type TransferView struct {
@@ -169,7 +171,7 @@ func (s *Service) requirementView(db *gorm.DB, r database.EquipRequirement) (*Re
 	v := &RequirementView{EquipRequirement: r, RequestingName: names[r.RequestingWarehouseID], SupplyingName: names[r.SupplyingWarehouseID], CreatedByName: userName(db, r.CreatedBy), Items: []ProductLine{}, Transfers: []int{}}
 	for _, it := range items {
 		p := prods[it.ProductID]
-		v.Items = append(v.Items, ProductLine{ProductID: it.ProductID, Code: p.Code, Name: p.Name, Quantity: it.Quantity, Sent: it.Sent, Pending: it.Quantity - it.Sent})
+		v.Items = append(v.Items, ProductLine{ProductID: it.ProductID, Code: p.Code, Name: p.Name, ProductNotes: p.Notes, Quantity: it.Quantity, Sent: it.Sent, Pending: it.Quantity - it.Sent})
 	}
 	var nums []int
 	_ = db.Model(&database.EquipTransfer{}).Where("requirement_id = ? AND status = ?", r.ID, "registrada").Order("number").Pluck("number", &nums).Error
@@ -354,7 +356,7 @@ func (s *Service) transferView(db *gorm.DB, t database.EquipTransfer) (*Transfer
 	v := &TransferView{EquipTransfer: t, FromName: names[t.FromWarehouseID], ToName: names[t.ToWarehouseID], CreatedByName: userName(db, t.CreatedBy), Items: []ProductLine{}}
 	for _, it := range items {
 		p := prods[it.ProductID]
-		v.Items = append(v.Items, ProductLine{ProductID: it.ProductID, Code: p.Code, Name: p.Name, Quantity: it.Quantity})
+		v.Items = append(v.Items, ProductLine{ProductID: it.ProductID, Code: p.Code, Name: p.Name, ProductNotes: p.Notes, Quantity: it.Quantity})
 	}
 	if t.RequirementID != nil {
 		var n int
