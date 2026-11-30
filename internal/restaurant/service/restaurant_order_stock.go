@@ -1,92 +1,75 @@
 package service
 
-import (
-	"fmt"
-	"strings"
+// Stock del restaurante: qué consume un pedido y qué se informa cuando no alcanza. El cálculo es el de internal/stockavailability;
+// la comanda viva es la reserva (internal/restaurant/committed), así que no se guarda nada aparte.
+//
+// Antes solo se validaba el producto simple y solo contra la misma mesa: los combos, las recetas en «bloquear», lo pedido en otras
+// mesas y dos mozos a la vez pasaban a cocina y fallaban recién al cobrar, con la comida ya preparada.
 
-	recipesvc "tukifac/internal/recipes/service"
+import (
+	"errors"
+
+	invsvc "tukifac/internal/inventory/service"
+	"tukifac/internal/stockavailability"
 	"tukifac/pkg/database"
 
 	"gorm.io/gorm"
 )
 
-// orderStockKey identifica la línea de stock que consume un ítem del pedido: el producto y, si
-// vende por presentación, esa presentación (cada una tiene su propio saldo por sucursal).
-type orderStockKey struct {
-	productID      uint
-	presentationID uint
+type orderLines struct {
+	products []*database.TenantProduct
+	combos   [][]comboComponentDraft
+	stock    []stockavailability.Line // misma posición que los ítems pedidos
 }
 
-// checkOrderItemStock valida, al AGREGAR el pedido, que haya stock para los productos con control
-// de stock. Antes solo se validaba al cobrar la mesa: se podía pedir 5 unidades teniendo 4, la
-// comanda salía a cocina y recién al cobrar fallaba con un genérico "stock insuficiente", con la
-// comida ya preparada.
-//
-// Cuenta, además de lo pedido ahora, lo ya pedido en esta misma mesa y aún sin cobrar ni anular
-// (comandas vivas), y lo comparado es el stock de la presentación (o del producto si no tiene).
-// No reserva stock entre mesas distintas: el descuento definitivo sigue siendo al cobrar.
-//
-// requested acumula lo pedido en este mismo AddOrder para que dos líneas del mismo producto o
-// presentación se sumen.
-func checkOrderItemStock(
-	tx *gorm.DB,
-	branchID, sessionID uint,
-	product *database.TenantProduct,
-	item *NewOrderItem,
-	requested map[orderStockKey]float64,
-) error {
-	if product == nil || item == nil || item.ProductID == nil || *item.ProductID == 0 {
-		return nil
+// resolveOrderLines resuelve cada ítem contra el catálogo (modifica el ítem: precio, presentación, nombre) y arma lo que consume.
+func resolveOrderLines(db *gorm.DB, items []NewOrderItem) (orderLines, error) {
+	out := orderLines{
+		products: make([]*database.TenantProduct, len(items)),
+		combos:   make([][]comboComponentDraft, len(items)),
+		stock:    make([]stockavailability.Line, len(items)),
 	}
-	if !product.ManageStock || product.HasCombo || strings.EqualFold(strings.TrimSpace(product.Type), "service") {
-		return nil
-	}
-
-	key := orderStockKey{productID: product.ID}
-	if item.PresentationID != nil {
-		key.presentationID = *item.PresentationID
-	}
-	// F5a: con el descuento encendido un plato con receta no descuenta su stock, así que tampoco se le exige al pedirlo.
-	if recipesvc.SkipsOwnStock(tx, product.ID, key.presentationID) {
-		return nil
-	}
-	requested[key] += item.Quantity
-
-	// Ya pedido en esta mesa (comandas vivas) del mismo producto/presentación.
-	var already float64
-	q := tx.Model(&database.TenantComanda{}).
-		Where("session_id = ? AND product_id = ? AND cancelled_at IS NULL AND billed_at IS NULL", sessionID, product.ID)
-	if key.presentationID > 0 {
-		q = q.Where("presentation_id = ?", key.presentationID)
-	} else {
-		q = q.Where("presentation_id IS NULL OR presentation_id = 0")
-	}
-	q.Select("COALESCE(SUM(quantity), 0)").Scan(&already)
-
-	var available float64
-	label := "«" + product.Name + "»"
-	if key.presentationID > 0 {
-		var ps database.TenantProductPresentationStock
-		tx.Where("presentation_id = ? AND branch_id = ?", key.presentationID, branchID).First(&ps)
-		available = ps.Quantity
-		var pres database.TenantProductPresentation
-		if tx.Select("id", "name").First(&pres, key.presentationID).Error == nil && pres.Name != "" {
-			label += " (" + pres.Name + ")"
+	for i := range items {
+		item := &items[i]
+		product, err := resolveRestaurantOrderItem(db, item)
+		if err != nil {
+			return out, err
 		}
-	} else {
-		var st database.TenantProductStock
-		tx.Where("product_id = ? AND branch_id = ?", product.ID, branchID).First(&st)
-		available = st.Quantity
-	}
-
-	need := requested[key] + already
-	if need > available+0.0005 {
-		extra := ""
-		if already > 0 {
-			extra = fmt.Sprintf(" (ya pedidas en la mesa: %.0f)", already)
+		drafts, err := resolveComboOrderItem(db, item, product)
+		if err != nil {
+			return out, err
 		}
-		return fmt.Errorf("stock insuficiente para %s: pides %.0f%s, disponible %.0f",
-			label, requested[key], extra, available)
+		out.products[i], out.combos[i] = product, drafts
+		if item.ProductID == nil || *item.ProductID == 0 {
+			continue // producto manual: no tiene stock
+		}
+		line := stockavailability.Line{ProductID: *item.ProductID, PresentationID: uintValue(item.PresentationID), Quantity: item.Quantity}
+		if len(drafts) > 0 {
+			line.Components = make(map[uint]float64, len(drafts))
+			for _, d := range drafts {
+				line.Components[d.ProductID] += item.Quantity * d.Quantity
+			}
+		}
+		out.stock[i] = line
 	}
-	return nil
+	return out, nil
+}
+
+// explainShortage: cuando el cobro falla por stock, el kardex solo nombra el primer saldo que no alcanzó. Se vuelve a calcular todo
+// lo cobrado contra el saldo real para decir todos los faltantes de una vez. No cambia el resultado: solo el mensaje.
+func explainShortage(db *gorm.DB, branchID uint, comandas []database.TenantComanda, cause error) error {
+	if !errors.Is(cause, invsvc.ErrInsufficientStock) {
+		return cause
+	}
+	lines := make([]stockavailability.Line, 0, len(comandas))
+	for _, c := range comandas {
+		if c.ProductID != nil {
+			lines = append(lines, stockavailability.Line{ProductID: *c.ProductID, PresentationID: uintValue(c.PresentationID), Quantity: c.Quantity})
+		}
+	}
+	shortages, err := stockavailability.New(db, nil).Check(lines, stockavailability.Options{BranchID: branchID})
+	if err != nil || len(shortages) == 0 {
+		return cause
+	}
+	return &stockavailability.InsufficientError{Shortages: shortages}
 }

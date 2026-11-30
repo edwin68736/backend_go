@@ -61,3 +61,19 @@ func RequireSalesAccess(action string) fiber.Handler {
 		})
 	}
 }
+
+// RequireSaleAvailabilityAccess: quien puede ver o registrar ventas, o armar cotizaciones, puede consultar la disponibilidad de lo que
+// está armando.
+func RequireSaleAvailabilityAccess() fiber.Handler {
+	fallback := RequireSalesAccess("create")
+	return func(c fiber.Ctx) error {
+		if claims, ok := c.Locals("tenant_claims").(*TenantClaims); ok && claims != nil {
+			for _, perm := range []string{"sales.view", "sales.create", "quotations.create", "quotations.edit", "quotations.convert"} {
+				if tenantHasPermission(claims.Permissions, perm) {
+					return c.Next()
+				}
+			}
+		}
+		return fallback(c)
+	}
+}

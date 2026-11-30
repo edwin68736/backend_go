@@ -615,7 +615,10 @@ func TestRecetas_insumoInsuficiente(t *testing.T) {
 	if f.count(&database.TenantSale{}, "") != sales || f.count(&database.TenantCashMovement{}, "") != cash {
 		t.Fatal("no debe quedar venta ni movimiento de caja")
 	}
+	// Con «bloquear» ya no se puede ni comandar; el caso del cobro es una mesa pedida antes de activarlo.
+	f.consume(true, "allow")
 	session, _ := f.open(item(f.burger, 67))
+	f.consume(true, "block")
 	if _, err := f.bill(session); err == nil {
 		t.Fatal("el cobro de mesa también se rechaza")
 	}

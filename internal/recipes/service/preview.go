@@ -5,6 +5,7 @@ package service
 
 import (
 	"math"
+	"slices"
 	"sort"
 
 	"tukifac/pkg/database"
@@ -211,4 +212,31 @@ func (s *Service) Checklist(branchID uint) (Checklist, error) {
 	}
 	out.SuppliesWithoutStock, out.SuppliesWithoutCost = list(noStock), list(noCost)
 	return out, nil
+}
+
+// Requirements: insumos que consume cada demanda (Demand.Line → insumo → cantidad), tal como se descontarán al vender, y el nombre de
+// los platos que usan cada insumo.
+func (p *Plan) Requirements() (map[int]map[uint]float64, map[uint][]string) {
+	byLine := map[int]map[uint]float64{}
+	dishes := map[uint][]string{}
+	if p == nil {
+		return byLine, dishes
+	}
+	for _, k := range p.demands {
+		recipe, _ := p.recipeFor(k.productID, k.presentationID)
+		for _, l := range p.lines[recipe.ID] {
+			qty := consumedQty(p.sold[k], l, recipe.YieldQty)
+			if qty <= 0 {
+				continue
+			}
+			if byLine[k.line] == nil {
+				byLine[k.line] = map[uint]float64{}
+			}
+			byLine[k.line][l.ComponentProductID] += qty
+			if name := p.names[k.productID]; !slices.Contains(dishes[l.ComponentProductID], name) {
+				dishes[l.ComponentProductID] = append(dishes[l.ComponentProductID], name)
+			}
+		}
+	}
+	return byLine, dishes
 }

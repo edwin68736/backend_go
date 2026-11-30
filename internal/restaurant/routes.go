@@ -140,6 +140,11 @@ func RegisterSupplyRoutes(r fiber.Router, h *handler.RestaurantHandler) {
 	r.Put("/recipe-consumption", h.RequireRecipesEnabled, h.RequireRecipeTables, h.RequireConsumptionTables, restaurantSettings, h.UpdateRecipeConsumption)
 	// F5b: porciones y aviso de insumos para quien toma pedidos (sin costos); lista de verificación para encender el descuento.
 	takesOrders := middleware.RequireAnyRestaurantPerm(restaurantperm.TablesOpen, restaurantperm.OrdersCreate, restaurantperm.OrdersCharge, restaurantperm.POSUse)
+	// Disponibilidad de la carta y del carrito (stock, combos, recetas y lo pedido sin cobrar). No depende del módulo de recetas.
+	seesAvailability := middleware.RequireAnyRestaurantPerm(restaurantperm.TablesView, restaurantperm.TablesOpen, restaurantperm.OrdersCreate,
+		restaurantperm.OrdersCharge, restaurantperm.POSUse)
+	r.Get("/availability", seesAvailability, h.GetAvailability)
+	r.Post("/availability/check", seesAvailability, h.CheckAvailability)
 	r.Get("/recipe-availability", h.RequireRecipesEnabled, h.RequireRecipeTables, h.RequireConsumptionTables, takesOrders, h.GetRecipeAvailability)
 	r.Post("/recipe-check", h.RequireRecipesEnabled, h.RequireRecipeTables, h.RequireConsumptionTables, takesOrders, h.CheckRecipeSupplies)
 	r.Get("/recipe-consumption/checklist", h.RequireRecipesEnabled, h.RequireRecipeTables, h.RequireConsumptionTables, restaurantSettings, h.GetRecipeChecklist)

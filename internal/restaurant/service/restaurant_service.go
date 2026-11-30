@@ -14,6 +14,8 @@ import (
 	invsvc "tukifac/internal/inventory/service"
 	"tukifac/internal/restaurant/staff"
 	recipesvc "tukifac/internal/recipes/service"
+	"tukifac/internal/restaurant/committed"
+	"tukifac/internal/stockavailability"
 	salesvc "tukifac/internal/sales/service"
 	"tukifac/pkg/database"
 	"tukifac/pkg/docseries"
@@ -611,22 +613,19 @@ func (s *RestaurantService) AddOrder(sessionID uint, staffID *uint, userID uint,
 
 		var sessionTotal float64
 		taxCfg := tax.LoadFromDB(tx)
-		requestedStock := make(map[orderStockKey]float64, len(items))
+		// Stock de TODO el pedido antes de mandar nada a cocina: productos, presentaciones, combos y recetas, contando lo que
+		// otras mesas ya pidieron. El correlativo bloqueado arriba serializa los pedidos de la sucursal.
+		resolved, err := resolveOrderLines(tx, items)
+		if err != nil {
+			return err
+		}
+		if err := stockavailability.New(tx, committed.Source{}).Ensure(resolved.stock,
+			stockavailability.Options{BranchID: sess.BranchID, SessionID: sessionID}); err != nil {
+			return err
+		}
 		for i := range items {
 			item := &items[i]
-			product, err := resolveRestaurantOrderItem(tx, item)
-			if err != nil {
-				return err
-			}
-			// Stock al pedir (por presentación si la tiene): evita mandar a cocina lo que no se
-			// podrá cobrar. Los combos validan stock de sus componentes al cobrar.
-			if err := checkOrderItemStock(tx, sess.BranchID, sessionID, product, item, requestedStock); err != nil {
-				return err
-			}
-			comboDrafts, err := resolveComboOrderItem(tx, item, product)
-			if err != nil {
-				return err
-			}
+			product, comboDrafts := resolved.products[i], resolved.combos[i]
 			if len(comboDrafts) > 0 {
 				comboComandas, err := createComboComandas(tx, order.ID, sessionID, item, comboDrafts)
 				if err != nil {
@@ -1731,6 +1730,7 @@ func (s *RestaurantService) BillTable(input BillInput, taxCfg tax.Config) (*data
 		if winner, replayErr := salesvc.ReplayIfIdempotentConflict(s.db, input.UserID, input.IdempotencyKey, txErr); winner != nil {
 			return winner, replayErr
 		}
+		txErr = explainShortage(s.db, sess.BranchID, comandas, txErr)
 	}
 	return sale, txErr
 }

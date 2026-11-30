@@ -35,6 +35,9 @@ func RegisterRoutes(api fiber.Router) {
 	api.Post("/sales/pending-refunds/apply", mod, loadRest, middleware.RequireSalesAccess("cancel"), h.ApplyPendingRefundAPI)
 	api.Post("/sales/pending-refunds/apply-note", mod, loadRest, middleware.RequireSalesAccess("cancel"), h.ApplyPendingNoteRefundAPI)
 	api.Get("/sales/filter-users", mod, loadRest, middleware.RequireSalesAccess("view"), h.FilterUsersAPI)
+	// Disponibilidad para armar ventas y cotizaciones. Antes de /sales/:id para que «availability» no se tome como un id.
+	api.Get("/sales/availability", mod, loadRest, middleware.RequireSaleAvailabilityAccess(), h.AvailabilityAPI)
+	api.Post("/sales/availability/check", mod, loadRest, middleware.RequireSaleAvailabilityAccess(), h.CheckAvailabilityAPI)
 	api.Get("/sales/:id", mod, loadRest, middleware.RequireSalesAccess("view"), h.GetAPI)
 	api.Post("/sales/:id/email-receipt", mod, loadRest, middleware.RequireSalesAccess("view"), h.EmailReceiptAPI)
 }

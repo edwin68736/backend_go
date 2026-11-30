@@ -473,6 +473,7 @@ func TestRecordComboComponentStock_OnlyComponentsWithManageStock(t *testing.T) {
 	// El pollo controla stock; el agua no.
 	db.Model(&database.TenantProduct{}).Where("id = ?", f.Pollo.ID).Update("manage_stock", true)
 	db.Model(&database.TenantProduct{}).Where("id = ?", f.Agua.ID).Update("manage_stock", false)
+	db.Create(&database.TenantProductStock{ProductID: f.Pollo.ID, BranchID: 1, Quantity: 10})
 
 	sess, _ := svc.OpenTableExtended(openInput(table.ID))
 	comboID := f.Combo.ID
@@ -525,6 +526,9 @@ func TestRecordComboComponentStock_AccumulatesAcrossCombos(t *testing.T) {
 	svc := New(db)
 
 	db.Model(&database.TenantProduct{}).Where("id IN ?", []uint{f.Pollo.ID, f.Agua.ID}).Update("manage_stock", true)
+	for _, id := range []uint{f.Pollo.ID, f.Agua.ID} {
+		db.Create(&database.TenantProductStock{ProductID: id, BranchID: 1, Quantity: 10})
+	}
 
 	sess, _ := svc.OpenTableExtended(openInput(table.ID))
 	comboID := f.Combo.ID

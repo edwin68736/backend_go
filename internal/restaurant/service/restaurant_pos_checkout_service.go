@@ -1,6 +1,7 @@
 package service
 
 import (
+	"log"
 	"time"
 
 	salesvc "tukifac/internal/sales/service"
@@ -8,17 +9,18 @@ import (
 	"tukifac/pkg/tax"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // POSCheckoutInput reúne, en una sola operación, todo lo que hoy el POS de venta
 // rápida envía en 4 requests (openSession → addOrder → getSession → billSession).
 type POSCheckoutInput struct {
 	// Sesión: si SessionID viene (borrador POS existente) se reutiliza; si no, se abre una nueva.
-	SessionID     *uint
-	BranchID      uint
-	UserID        uint
-	EmployeeType  string
-	StaffID       *uint
+	SessionID         *uint
+	BranchID          uint
+	UserID            uint
+	EmployeeType      string
+	StaffID           *uint
 	OrderType         string
 	Guests            int
 	Notes             string
@@ -34,18 +36,18 @@ type POSCheckoutInput struct {
 	Items []NewOrderItem
 
 	// Cobro.
-	SeriesID        uint
-	DocType         string
-	Currency        string
-	IssueDate       time.Time
-	CashSessionID   *uint
-	DiscountMode    string
-	DiscountValue   float64
-	DiscountAmount  float64
+	SeriesID       uint
+	DocType        string
+	Currency       string
+	IssueDate      time.Time
+	CashSessionID  *uint
+	DiscountMode   string
+	DiscountValue  float64
+	DiscountAmount float64
 	// ApplyServiceCharge cobra el recargo al consumo de la empresa (% de la configuración, calculado en servidor).
 	ApplyServiceCharge bool
-	Payments        []PaymentInput
-	CentralTenantID uint
+	Payments           []PaymentInput
+	CentralTenantID    uint
 	// IdempotencyKey: UUID por intento de cobro; un reintento devuelve la venta ya creada.
 	IdempotencyKey string
 }
@@ -92,6 +94,16 @@ func (s *RestaurantPOSCheckoutService) Checkout(in POSCheckoutInput, taxCfg tax.
 
 	// 1) Sesión: reutilizar la existente o abrir una nueva (venta rápida sin mesa).
 	var sessionID uint
+	// Una sesión creada por este mismo cobro se deshace si no se llega a cobrar: si no, quedaban comandas en cocina que nadie
+	// cobraría y que además retenían stock.
+	createdHere := false
+	discard := func() {
+		if createdHere {
+			if err := s.rs.discardUnbilledSession(sessionID); err != nil {
+				log.Printf("[restaurant] no se pudo descartar el pedido %d tras un cobro fallido: %v", sessionID, err)
+			}
+		}
+	}
 	if in.SessionID != nil && *in.SessionID > 0 {
 		sessionID = *in.SessionID
 	} else {
@@ -119,33 +131,72 @@ func (s *RestaurantPOSCheckoutService) Checkout(in POSCheckoutInput, taxCfg tax.
 			return nil, err
 		}
 		sessionID = sess.ID
+		createdHere = true
 	}
 
 	// 2) Pedido: agregar los ítems del carrito (crea comandas, igual que hoy).
 	if len(in.Items) > 0 {
 		if _, err := s.rs.AddOrder(sessionID, in.StaffID, in.UserID, in.Items, in.Notes); err != nil {
+			discard()
 			return nil, err
 		}
 	}
 
 	// 3) Cobro: factura la sesión y la cierra (borra las comandas, sin cocina).
-	return s.rs.BillTable(BillInput{
-		SessionID:       sessionID,
-		UserID:          in.UserID,
-		EmployeeType:    in.EmployeeType,
-		SeriesID:        in.SeriesID,
-		DocType:         in.DocType,
-		IssueDate:       in.IssueDate,
-		Currency:        in.Currency,
-		ContactID:       in.ContactID,
-		Payments:        in.Payments,
-		CashSessionID:   in.CashSessionID,
-		CloseSession:    true,
-		DiscountAmount:  in.DiscountAmount,
-		DiscountMode:    in.DiscountMode,
-		DiscountValue:   in.DiscountValue,
+	sale, err := s.rs.BillTable(BillInput{
+		SessionID:          sessionID,
+		UserID:             in.UserID,
+		EmployeeType:       in.EmployeeType,
+		SeriesID:           in.SeriesID,
+		DocType:            in.DocType,
+		IssueDate:          in.IssueDate,
+		Currency:           in.Currency,
+		ContactID:          in.ContactID,
+		Payments:           in.Payments,
+		CashSessionID:      in.CashSessionID,
+		CloseSession:       true,
+		DiscountAmount:     in.DiscountAmount,
+		DiscountMode:       in.DiscountMode,
+		DiscountValue:      in.DiscountValue,
 		ApplyServiceCharge: in.ApplyServiceCharge,
-		CentralTenantID: in.CentralTenantID,
-		IdempotencyKey:  in.IdempotencyKey,
+		CentralTenantID:    in.CentralTenantID,
+		IdempotencyKey:     in.IdempotencyKey,
 	}, taxCfg)
+	if err != nil {
+		discard() // no hace nada si el pedido sí llegó a cobrarse
+	}
+	return sale, err
+}
+
+// discardUnbilledSession borra un pedido que sigue abierto y sin ningún cobro.
+func (s *RestaurantService) discardUnbilledSession(sessionID uint) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var sess database.TenantTableSession
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&sess, sessionID).Error; err != nil {
+			return err
+		}
+		if sess.Status != sessionStatusOpen || sess.SaleID != nil {
+			return nil
+		}
+		var billed int64
+		if err := tx.Model(&database.TenantComanda{}).Where("session_id = ? AND billed_at IS NOT NULL", sessionID).Count(&billed).Error; err != nil {
+			return err
+		}
+		if billed > 0 {
+			return nil
+		}
+		if err := tx.Where("session_id = ?", sessionID).Delete(&database.TenantComanda{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("session_id = ?", sessionID).Delete(&database.TenantTableOrder{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&database.TenantTableSession{}, sessionID).Error; err != nil {
+			return err
+		}
+		if sess.TableID != nil {
+			return s.syncTableStatusFromOpenSession(tx, *sess.TableID)
+		}
+		return nil
+	})
 }

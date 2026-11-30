@@ -16,6 +16,8 @@ import (
 	salecontext "tukifac/internal/fiscal/salecontext"
 	invsvc "tukifac/internal/inventory/service"
 	recipesvc "tukifac/internal/recipes/service"
+	"tukifac/internal/restaurant/committed"
+	"tukifac/internal/stockavailability"
 	prepaymentsvc "tukifac/internal/prepayment"
 	"tukifac/internal/exportacion"
 	"tukifac/internal/sales/nvdisplay"
@@ -543,11 +545,22 @@ func (s *SaleService) Create(input CreateSaleInput) (*database.TenantSale, error
 			return nil, err
 		}
 	}
+	// stockLines: lo que esta venta saca del almacén, para validarlo junto (líneas repetidas, combos, recetas y lo que ya está
+	// pedido sin cobrar en el restaurante). Misma posición que los ítems (las líneas manuales quedan vacías), para que el rechazo
+	// diga qué líneas fallan.
+	var stockLines []stockavailability.Line
 	if !skipStockCheck {
-		for _, item := range input.Items {
+		stockLines = make([]stockavailability.Line, len(input.Items))
+		for i, item := range input.Items {
 			if item.ProductID == nil {
 				continue
 			}
+			line := stockavailability.Line{ProductID: *item.ProductID, PresentationID: presentationID(item.PresentationID),
+				Quantity: item.Quantity, Components: item.comboComponents}
+			if item.SaleUnitID != nil {
+				line.SaleUnitID = *item.SaleUnitID
+			}
+			stockLines[i] = line
 			var product database.TenantProduct
 			if s.db.First(&product, *item.ProductID).Error != nil {
 				continue
@@ -556,39 +569,8 @@ func (s *SaleService) Create(input CreateSaleInput) (*database.TenantSale, error
 				// Producto con presentaciones: exige una presentación válida (del producto y activa)
 				// antes de mirar stock; sin esto la venta sin presentación (o con una ajena) caía en el
 				// stock "agregado" y fallaba con un engañoso "stock insuficiente… hay 0.00".
-				_, presentationName, presErr := invsvc.CheckProductPresentation(s.db, *item.ProductID, item.PresentationID, true)
-				if presErr != nil {
+				if _, _, presErr := invsvc.CheckProductPresentation(s.db, *item.ProductID, item.PresentationID, true); presErr != nil {
 					return nil, presErr
-				}
-				switch {
-				case consumption.HasRecipe(product.ID, presentationID(item.PresentationID)):
-					// Se descuentan sus insumos, no su stock.
-				case product.HasVariants && item.PresentationID != nil && *item.PresentationID > 0:
-					var pstock database.TenantProductPresentationStock
-					s.db.Where("presentation_id = ? AND branch_id = ?", *item.PresentationID, input.BranchID).First(&pstock)
-					if pstock.Quantity < item.Quantity {
-						return nil, fmt.Errorf("stock insuficiente para %s (%s): requiere %.2f, hay %.2f", item.Description, presentationName, item.Quantity, pstock.Quantity)
-					}
-				case item.SaleUnitID != nil && *item.SaleUnitID > 0:
-					// validateSaleUnits ya corrió antes y garantiza que esto no falle salvo carrera
-					// real entre esa validación y este chequeo (misma tolerancia que el resto del
-					// método: el guard definitivo contra sobreventa vive en RecordMovementTx).
-					res, err := resolveSaleUnitForLine(s.db, *item.ProductID, item.SaleUnitID, item.Quantity)
-					if err != nil {
-						return nil, err
-					}
-					var stock database.TenantProductStock
-					s.db.Where("product_id = ? AND branch_id = ?", *item.ProductID, input.BranchID).First(&stock)
-					if stock.Quantity < res.BaseQuantity {
-						return nil, fmt.Errorf("stock insuficiente para %s: requiere %.3f (equivalente a %.3f en unidad base), hay %.3f",
-							item.Description, item.Quantity, res.BaseQuantity, stock.Quantity)
-					}
-				default:
-					var stock database.TenantProductStock
-					s.db.Where("product_id = ? AND branch_id = ?", *item.ProductID, input.BranchID).First(&stock)
-					if stock.Quantity < item.Quantity {
-						return nil, fmt.Errorf("stock insuficiente para %s: requiere %.2f, hay %.2f", item.Description, item.Quantity, stock.Quantity)
-					}
 				}
 			}
 			if product.ManageSeries && !productIsCatalogService(&product) {
@@ -602,17 +584,13 @@ func (s *SaleService) Create(input CreateSaleInput) (*database.TenantSale, error
 								return nil, fmt.Errorf("el serial '%s' no está disponible o no pertenece al producto", serial)
 							}
 						}
-					} else {
-						var count int64
-						s.db.Model(&database.TenantProductSerial{}).
-							Where("product_id = ? AND branch_id = ? AND status = ?", *item.ProductID, input.BranchID, "available").
-							Count(&count)
-						if count < int64(n) {
-							return nil, fmt.Errorf("no hay suficientes seriales disponibles para %s (requiere %d, hay %d)", item.Description, n, count)
-						}
 					}
 				}
 			}
+		}
+		if err := stockavailability.New(s.db, committed.Source{}).Ensure(stockLines,
+			stockavailability.Options{BranchID: input.BranchID, Serials: true}); err != nil {
+			return nil, err
 		}
 	}
 
@@ -829,6 +807,14 @@ func (s *SaleService) Create(input CreateSaleInput) (*database.TenantSale, error
 	skipInv := input.SkipInventory || emitFromNV
 	skipPay := input.SkipPaymentDistribution || emitFromNV
 
+	// Si la sucursal tiene pedidos sin cobrar, la venta se serializa con las comandas para no llevarse lo que ya está en cocina.
+	fence := false
+	if !skipInv && len(stockLines) > 0 {
+		if fence, err = committed.HasOpenOrders(s.db, input.BranchID); err != nil {
+			return nil, err
+		}
+	}
+
 	txErr := s.db.Transaction(func(tx *gorm.DB) error {
 		correlative, seriesLocked, err := docseries.ReserveNext(tx, input.SeriesID)
 		if err != nil {
@@ -837,6 +823,17 @@ func (s *SaleService) Create(input CreateSaleInput) (*database.TenantSale, error
 		sale.Series = seriesLocked.Series
 		sale.Correlative = correlative
 		sale.Number = fmt.Sprintf("%s-%08d", seriesLocked.Series, correlative)
+
+		if fence {
+			// Antes de la primera lectura normal de la transacción (ver committed.FenceTx).
+			if err := committed.FenceTx(tx, input.BranchID, committed.Day(time.Now())); err != nil {
+				return err
+			}
+			if err := stockavailability.New(tx, committed.Source{}).Ensure(stockLines,
+				stockavailability.Options{BranchID: input.BranchID}); err != nil {
+				return err
+			}
+		}
 
 		if err := tx.Create(sale).Error; err != nil {
 			return err

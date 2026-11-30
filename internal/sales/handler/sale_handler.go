@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"tukifac/internal/stockavailability"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -766,6 +767,11 @@ func saleCreateErrorResponse(c fiber.Ctx, err error) error {
 	if errors.Is(err, docusage.ErrQuotaExceeded) {
 		st = fiber.StatusPaymentRequired
 		payload["code"] = "DOCUMENT_QUOTA_EXCEEDED"
+	}
+	var stockErr *stockavailability.InsufficientError
+	if errors.As(err, &stockErr) {
+		payload["code"] = "INSUFFICIENT_STOCK"
+		payload["shortages"] = stockErr.Shortages
 	}
 	return c.Status(st).JSON(payload)
 }

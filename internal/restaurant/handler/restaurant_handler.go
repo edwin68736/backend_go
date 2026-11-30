@@ -417,7 +417,7 @@ func (h *RestaurantHandler) AddOrder(c fiber.Ctx) error {
 	staffID := resolveSessionStaffID(c, body.StaffID)
 	order, err := svc(c).AddOrder(sessionID, staffID, uid(c), body.Items, body.Notes)
 	if err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		return c.Status(400).JSON(withShortages(fiber.Map{"error": err.Error()}, err))
 	}
 	return c.Status(201).JSON(fiber.Map{"success": true, "data": order})
 }
@@ -662,7 +662,7 @@ func respondRestaurantSale(c fiber.Ctx, dbc *gorm.DB, sale *database.TenantSale,
 			st = fiber.StatusPaymentRequired
 			payload["code"] = "DOCUMENT_QUOTA_EXCEEDED"
 		}
-		return c.Status(st).JSON(payload)
+		return c.Status(st).JSON(withShortages(payload, err))
 	}
 	if !replayed {
 		if tenant, ok := c.Locals("tenant").(*database.Tenant); ok && tenant != nil {
