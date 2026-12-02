@@ -46,11 +46,7 @@ func runServer(cfg *config.Config) {
 
 	// Cron de vencimientos espera esquema central (deploy migrate-central o AutoMigrateDev en dev).
 	// Evaluación diaria respeta gracia y marca expired dentro de RunLimaDailyEvaluation.
-	cron.StartSaasScheduler()
-	cron.StartExchangeRateScheduler()
-	cron.StartFiscalReconcileWorker()
-	cron.StartFiscalTenantSnapshotWorker()
-	cron.StartEquipShalomAgencySync()
+	cron.StartAll(cfg)
 
 	app := fiber.New(fiber.Config{
 		AppName:      "Tukifac SaaS ERP",

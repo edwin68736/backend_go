@@ -129,6 +129,11 @@ type Config struct {
 	CORSExtraOrigins []string
 
 	// Rate limiting (req / ventana 1m por clave IP o IP|tenant)
+	// DisableBackgroundJobs apaga las tareas programadas (vencimientos, cobranza, tipo de cambio, barrido
+	// fiscal, snapshots, sync Shalom). Sirve para levantar una segunda instancia solo-API contra la misma
+	// BD sin duplicar tareas. Las colas fiscal/facturación no se apagan: solo usan el Redis propio.
+	DisableBackgroundJobs bool
+
 	RateLimitEnabled       bool
 	RateLimitGlobal        int
 	RateLimitAuth          int
@@ -257,6 +262,7 @@ func Load() error {
 		CentralFrontendURL: getEnv("CENTRAL_FRONTEND_URL", "http://localhost:5174"),
 		CORSExtraOrigins:   splitEnvList(getEnv("CORS_ALLOWED_ORIGINS", "")),
 
+		DisableBackgroundJobs:  getEnvBool("DISABLE_BACKGROUND_JOBS", false),
 		RateLimitEnabled:       getEnvBool("RATE_LIMIT_ENABLED", true),
 		RateLimitGlobal:        getEnvInt("RATE_LIMIT_GLOBAL", 300),
 		RateLimitAuth:          getEnvInt("RATE_LIMIT_AUTH", 10),
