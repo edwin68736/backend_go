@@ -2772,16 +2772,67 @@ func (s *ProductService) ListModifierGroups() ([]ModifierGroupWithOptions, error
 	if err := s.db.Where("active = ?", true).Order("name ASC").Find(&groups).Error; err != nil {
 		return nil, err
 	}
-	result := make([]ModifierGroupWithOptions, 0, len(groups))
+	return s.attachModifierOptions(groups)
+}
+
+// ListModifierGroupsByIDs devuelve solo los grupos pedidos (activos y de tipo extra) con sus opciones:
+// 2 consultas en total sin importar cuántos grupos haya. Lo usa el modal de configuración del producto.
+func (s *ProductService) ListModifierGroupsByIDs(ids []uint) ([]ModifierGroupWithOptions, error) {
+	if len(ids) == 0 {
+		return []ModifierGroupWithOptions{}, nil
+	}
+	var groups []database.TenantModifierGroup
+	if err := s.db.Where("active = ? AND id IN ?", true, ids).Order("name ASC").Find(&groups).Error; err != nil {
+		return nil, err
+	}
+	return s.attachModifierOptions(groups)
+}
+
+// attachModifierOptions filtra los grupos de tipo extra y les adjunta sus opciones activas con UNA
+// sola consulta (antes era una por grupo: con 19 grupos eran 19 viajes a la BD).
+func (s *ProductService) attachModifierOptions(groups []database.TenantModifierGroup) ([]ModifierGroupWithOptions, error) {
+	extra := make([]database.TenantModifierGroup, 0, len(groups))
+	groupIDs := make([]uint, 0, len(groups))
 	for _, g := range groups {
 		if !modifierkind.IsExtra(g.Kind, g.Required, g.MultiSelect) {
 			continue
 		}
-		var opts []database.TenantModifierOption
-		s.db.Where("group_id = ? AND active = ?", g.ID, true).Order("name ASC").Find(&opts)
-		result = append(result, ModifierGroupWithOptions{TenantModifierGroup: g, Options: opts})
+		extra = append(extra, g)
+		groupIDs = append(groupIDs, g.ID)
+	}
+	result := make([]ModifierGroupWithOptions, 0, len(extra))
+	if len(extra) == 0 {
+		return result, nil
+	}
+	var opts []database.TenantModifierOption
+	if err := s.db.Where("group_id IN ? AND active = ?", groupIDs, true).Order("name ASC").Find(&opts).Error; err != nil {
+		return nil, err
+	}
+	byGroup := make(map[uint][]database.TenantModifierOption, len(extra))
+	for _, o := range opts {
+		byGroup[o.GroupID] = append(byGroup[o.GroupID], o)
+	}
+	for _, g := range extra {
+		result = append(result, ModifierGroupWithOptions{TenantModifierGroup: g, Options: byGroup[g.ID]})
 	}
 	return result, nil
+}
+
+// ListSaleUnitBranchPricesByUnits trae los precios por sucursal de varias unidades de venta del
+// producto en UNA consulta, agrupados por unidad.
+func (s *ProductService) ListSaleUnitBranchPricesByUnits(unitIDs []uint) (map[uint][]database.TenantProductSaleUnitBranchPrice, error) {
+	out := make(map[uint][]database.TenantProductSaleUnitBranchPrice, len(unitIDs))
+	if len(unitIDs) == 0 {
+		return out, nil
+	}
+	var rows []database.TenantProductSaleUnitBranchPrice
+	if err := s.db.Where("sale_unit_id IN ?", unitIDs).Order("branch_id ASC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[r.SaleUnitID] = append(out[r.SaleUnitID], r)
+	}
+	return out, nil
 }
 
 func (s *ProductService) GetProductModifierGroupIDs(productID uint) []uint {

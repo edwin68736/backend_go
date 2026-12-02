@@ -43,6 +43,14 @@ func RegisterRoutes(api fiber.Router) {
 		middleware.RequireProductsViewOrRestaurantCatalog(),
 		h.GetAPI,
 	)
+	// Todo lo que necesita el modal de configuración del POS en un solo viaje (ver ConfigureAPI).
+	// Mismo guard que GET /products/:id (puente Tukichef incluido).
+	api.Get("/products/:id/configure",
+		middleware.RequireModule("products"),
+		middleware.LoadRestaurantPermissions(),
+		middleware.RequireProductsViewOrRestaurantCatalog(),
+		h.ConfigureAPI,
+	)
 	api.Post("/products", middleware.RequireModule("products"), middleware.RequirePermission("products.create"), middleware.RequireGlobalCatalog(), h.CreateAPI)
 	api.Post("/products/bulk-import/restaurant", middleware.RequireModule("products"), middleware.RequirePermission("products.create"), middleware.RequireGlobalCatalog(), h.BulkImportRestaurantAPI)
 	api.Post("/products/bulk-import/catalog", middleware.RequireModule("products"), middleware.RequirePermission("products.create"), middleware.RequireGlobalCatalog(), h.BulkImportCatalogAPI)

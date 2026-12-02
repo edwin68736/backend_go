@@ -763,6 +763,11 @@ func (h *ProductHandler) GetAPI(c fiber.Ctx) error {
 	if resp, denied := h.productDenied(c, p); denied {
 		return resp
 	}
+	return c.JSON(h.productDetailPayload(c, svc, p))
+}
+
+// productDetailPayload arma la respuesta de GET /products/:id (y la base de /products/:id/configure).
+func (h *ProductHandler) productDetailPayload(c fiber.Ctx, svc *service.ProductService, p *database.TenantProduct) fiber.Map {
 	modIds := svc.GetProductModifierGroupIDs(p.ID)
 	presentations, _ := svc.ListProductPresentations(p.ID)
 	comboGroups, _ := svc.ListComboGroups(p.ID)
@@ -784,6 +789,87 @@ func (h *ProductHandler) GetAPI(c fiber.Ctx) error {
 		if total, err := svc.ComboComponentsTotal(p.ID); err == nil {
 			resp["combo_components_total"] = total
 		}
+	}
+	return resp
+}
+
+// ConfigureAPI devuelve en UN solo viaje todo lo que necesita el modal de configuración de un producto
+// en el POS (presentaciones, extras, unidades de venta con su precio por sucursal, series). Reemplaza
+// la cascada GET /products/:id + GET /modifier-groups + GET sale-units + N × GET branch-prices.
+// GET /api/products/:id/configure?sale_units=1
+//   - sale_units=1: incluye unidades de venta y precios por sucursal (solo el POS de Tukifac).
+//   - Las series solo se leen si el producto maneja series.
+func (h *ProductHandler) ConfigureAPI(c fiber.Ctx) error {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 32)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "ID inválido"})
+	}
+	svc := service.NewProductService(db(c))
+	p, err := svc.GetByID(uint(id))
+	if err != nil {
+		return c.Status(404).JSON(fiber.Map{"error": "producto no encontrado"})
+	}
+	if resp, denied := h.productDenied(c, p); denied {
+		return resp
+	}
+	resp := h.productDetailPayload(c, svc, p)
+	// Extras: solo los grupos enlazados al producto (no todos los del tenant) y solo si tiene extras.
+	groups := []service.ModifierGroupWithOptions{}
+	if p.HasModifiers {
+		if ids, ok := resp["modifier_group_ids"].([]uint); ok && len(ids) > 0 {
+			if g, gerr := svc.ListModifierGroupsByIDs(ids); gerr == nil {
+				groups = g
+			}
+		}
+	}
+	resp["modifier_groups"] = groups
+
+	wantUnits := c.Query("sale_units") == "1" || c.Query("sale_units") == "true"
+	if wantUnits {
+		units, uerr := svc.ListSaleUnits(p.ID)
+		if uerr != nil {
+			return c.Status(500).JSON(fiber.Map{"error": uerr.Error()})
+		}
+		unitIDs := make([]uint, 0, len(units))
+		for _, u := range units {
+			unitIDs = append(unitIDs, u.ID)
+		}
+		byUnit, perr := svc.ListSaleUnitBranchPricesByUnits(unitIDs)
+		if perr != nil {
+			return c.Status(500).JSON(fiber.Map{"error": perr.Error()})
+		}
+		prices := make(map[uint][]database.TenantProductSaleUnitBranchPrice, len(byUnit))
+		for uid, rows := range byUnit {
+			if !branch.IsBranchAdmin(c) {
+				filtered := make([]database.TenantProductSaleUnitBranchPrice, 0, len(rows))
+				for _, r := range rows {
+					if branch.CanAccessBranch(c, r.BranchID) {
+						filtered = append(filtered, r)
+					}
+				}
+				rows = filtered
+			}
+			prices[uid] = rows
+		}
+		resp["sale_units"] = units
+		resp["sale_unit_branch_prices"] = prices
+	}
+
+	if p.ManageSeries {
+		serials, serr := svc.ListProductSerials(p.ID)
+		if serr != nil {
+			return c.Status(500).JSON(fiber.Map{"error": serr.Error()})
+		}
+		if !branch.IsBranchAdmin(c) {
+			filtered := serials[:0]
+			for _, s := range serials {
+				if branch.CanAccessBranch(c, s.BranchID) {
+					filtered = append(filtered, s)
+				}
+			}
+			serials = filtered
+		}
+		resp["serials"] = serials
 	}
 	return c.JSON(resp)
 }
