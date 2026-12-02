@@ -147,3 +147,81 @@ func TestConfigureAPI_RespetaVisibilidadPorSucursal(t *testing.T) {
 		t.Fatalf("el admin lo ve, dio %d", code)
 	}
 }
+
+// Usuario que NO es administrador de sucursales: ve solo sus sucursales en precios por unidad y series.
+func TestConfigureAPI_NoAdminSoloVeSusSucursales(t *testing.T) {
+	app, db := setupConfigure(t)
+	p := database.TenantProduct{Name: "Con series", Code: "P3", SalePrice: 100, Active: true, ManageSeries: true}
+	db.Create(&p)
+	u := database.TenantProductSaleUnit{ProductID: p.ID, Name: "Caja", ConversionFactor: 6, Price1: 55, Active: true}
+	db.Create(&u)
+	db.Create(&database.TenantProductSaleUnitBranchPrice{SaleUnitID: u.ID, BranchID: 1, Price1: 50, Active: true})
+	db.Create(&database.TenantProductSaleUnitBranchPrice{SaleUnitID: u.ID, BranchID: 2, Price1: 52, Active: true})
+	db.Create(&database.TenantProductSerial{ProductID: p.ID, BranchID: 1, Serial: "A1", Status: "available"})
+	db.Create(&database.TenantProductSerial{ProductID: p.ID, BranchID: 2, Serial: "B1", Status: "available"})
+	db.Create(&database.TenantProductSerial{ProductID: p.ID, BranchID: 2, Serial: "B2", Status: "available"})
+
+	url := fmt.Sprintf("/products/%d/configure?sale_units=1", p.ID)
+	code, out := getJSON(t, app, url, "s2")
+	if code != 200 {
+		t.Fatalf("status %d: %v", code, out)
+	}
+	bp, _ := out["sale_unit_branch_prices"].(map[string]any)
+	rows, _ := bp[fmt.Sprint(u.ID)].([]any)
+	if len(rows) != 1 || rows[0].(map[string]any)["branch_id"].(float64) != 2 {
+		t.Fatalf("la sucursal 2 solo debe ver su precio: %v", rows)
+	}
+	if s, _ := out["serials"].([]any); len(s) != 2 {
+		t.Fatalf("la sucursal 2 debe ver 2 series, vio %d", len(s))
+	}
+
+	// El administrador ve todo.
+	_, adm := getJSON(t, app, url, "")
+	if s, _ := adm["serials"].([]any); len(s) != 3 {
+		t.Fatalf("admin debe ver 3 series, vio %d", len(s))
+	}
+	abp, _ := adm["sale_unit_branch_prices"].(map[string]any)
+	if r, _ := abp[fmt.Sprint(u.ID)].([]any); len(r) != 2 {
+		t.Fatalf("admin debe ver 2 precios, vio %d", len(r))
+	}
+}
+
+// Sin has_modifiers no se devuelven extras; un producto sin series no trae la clave serials;
+// opciones inactivas y grupos que no son «extra» quedan fuera.
+func TestConfigureAPI_ExtrasYFiltros(t *testing.T) {
+	app, db := setupConfigure(t)
+	sin := database.TenantProduct{Name: "Sin extras", Code: "P4", SalePrice: 5, Active: true}
+	db.Create(&sin)
+	g := database.TenantModifierGroup{Name: "G", Kind: "extra", MultiSelect: true, Active: true}
+	db.Create(&g)
+	db.Create(&database.TenantProductModifierGroup{ProductID: sin.ID, GroupID: g.ID})
+	_, out := getJSON(t, app, fmt.Sprintf("/products/%d/configure", sin.ID), "")
+	if gs, _ := out["modifier_groups"].([]any); len(gs) != 0 {
+		t.Fatalf("sin has_modifiers no debe traer grupos, trajo %d", len(gs))
+	}
+	if _, ok := out["serials"]; ok {
+		t.Fatal("sin manage_series no debe traer serials")
+	}
+
+	con := database.TenantProduct{Name: "Con extras", Code: "P5", SalePrice: 5, Active: true, HasModifiers: true}
+	db.Create(&con)
+	ga := database.TenantModifierGroup{Name: "Activo", Kind: "extra", MultiSelect: true, Active: true}
+	gi := database.TenantModifierGroup{Name: "Inactivo", Kind: "extra", MultiSelect: true, Active: true}
+	db.Create(&ga)
+	db.Create(&gi)
+	db.Model(&gi).Update("active", false)
+	db.Create(&database.TenantProductModifierGroup{ProductID: con.ID, GroupID: ga.ID})
+	db.Create(&database.TenantProductModifierGroup{ProductID: con.ID, GroupID: gi.ID})
+	db.Create(&database.TenantModifierOption{GroupID: ga.ID, Name: "Vivo", Active: true})
+	off := database.TenantModifierOption{GroupID: ga.ID, Name: "Apagado", Active: true}
+	db.Create(&off)
+	db.Model(&off).Update("active", false)
+	_, out = getJSON(t, app, fmt.Sprintf("/products/%d/configure", con.ID), "")
+	gs, _ := out["modifier_groups"].([]any)
+	if len(gs) != 1 {
+		t.Fatalf("solo el grupo activo, vinieron %d", len(gs))
+	}
+	if opts, _ := gs[0].(map[string]any)["options"].([]any); len(opts) != 1 {
+		t.Fatalf("solo la opción activa, vinieron %d", len(opts))
+	}
+}
