@@ -223,6 +223,19 @@ func (h *Handler) ProductMovements(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": rows})
 }
 
+// DamagedHistory GET /equipos/stock/:productId/damaged — retornos recibidos dañados que suman a la columna «Dañados».
+func (h *Handler) DamagedHistory(c fiber.Ctx) error {
+	id, ok := idParam(c, "productId")
+	if !ok {
+		return nil
+	}
+	rows, err := svc().DamagedHistory(id)
+	if err != nil {
+		return fail(c, err)
+	}
+	return c.JSON(fiber.Map{"data": rows})
+}
+
 func (h *Handler) AddMovement(c fiber.Ctx) error {
 	var in service.MovementInput
 	if err := c.Bind().JSON(&in); err != nil {

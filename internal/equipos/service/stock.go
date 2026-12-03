@@ -386,3 +386,49 @@ func (s *Service) damagedByProduct() (map[uint]int, error) {
 	}
 	return out, nil
 }
+
+// DamagedEntry un retorno recibido «dañado» que aportó unidades de un producto al contador de dañados.
+type DamagedEntry struct {
+	ReturnID     uint       `json:"return_id"`
+	ReturnNumber int        `json:"return_number"`
+	OrderID      *uint      `json:"order_id"`
+	OrderNumber  int        `json:"order_number"`
+	CustomerName string     `json:"customer_name"`
+	Quantity     int        `json:"quantity"`
+	ReceivedAt   *time.Time `json:"received_at"`
+	Notes        string     `json:"notes"`
+}
+
+// DamagedHistory historial de dañados de un producto: los retornos recibidos en estado «dañado» que lo incluyen
+// (los mismos que suman la columna «Dañados» del stock), del más reciente al más antiguo.
+func (s *Service) DamagedHistory(productID uint) ([]DamagedEntry, error) {
+	var rets []database.EquipReturn
+	if err := s.db.Where("status = ? AND `condition` = ?", "recibido", "danado").
+		Order("received_at DESC, return_number DESC, id DESC").Find(&rets).Error; err != nil {
+		return nil, err
+	}
+	out := []DamagedEntry{}
+	for _, r := range rets {
+		var items []ReturnItem
+		if json.Unmarshal([]byte(r.ItemsJSON), &items) != nil {
+			continue
+		}
+		qty := 0
+		for _, it := range items {
+			if it.ProductID == productID {
+				qty += it.Quantity
+			}
+		}
+		if qty == 0 {
+			continue
+		}
+		e := DamagedEntry{ReturnID: r.ID, ReturnNumber: r.ReturnNumber, OrderID: r.OrderID, CustomerName: r.CustomerName, Quantity: qty, ReceivedAt: r.ReceivedAt, Notes: r.Notes}
+		if r.OrderID != nil {
+			var n struct{ OrderNumber int }
+			_ = s.db.Model(&database.EquipOrder{}).Select("order_number").Where("id = ?", *r.OrderID).Scan(&n).Error
+			e.OrderNumber = n.OrderNumber
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}

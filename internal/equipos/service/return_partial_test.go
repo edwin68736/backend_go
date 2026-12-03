@@ -114,3 +114,49 @@ func TestReturnPartial_noReenviaUnRetornoParcial(t *testing.T) {
 		t.Fatalf("un retorno parcial no se reenvía: %v", err)
 	}
 }
+
+func TestDamagedHistory_coincideConLaColumnaDanados(t *testing.T) {
+	f := newFixture(t)
+	o := f.shipped(t, 2, 100)
+	r1, err := f.returnFor(t, o.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, err := f.returnFor(t, o.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Aún solicitados: no cuentan.
+	if h, _ := f.s.DamagedHistory(f.printer.ID); len(h) != 0 {
+		t.Fatalf("un retorno sin recibir no es dañado: %+v", h)
+	}
+	for _, id := range []uint{r1.ID, r2.ID} {
+		if _, err := f.s.UpdateReturn(id, ReturnUpdate{Status: "recibido"}, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := f.s.DamagedHistory(f.printer.ID)
+	if err != nil || len(h) != 2 {
+		t.Fatalf("historial: %v %+v", err, h)
+	}
+	total := 0
+	for _, e := range h {
+		total += e.Quantity
+		if e.OrderNumber != o.OrderNumber || e.ReturnNumber == 0 {
+			t.Errorf("entrada incompleta: %+v", e)
+		}
+	}
+	if dmg, _ := f.s.damagedByProduct(); dmg[f.printer.ID] != total {
+		t.Errorf("el historial (%d) debe sumar lo que muestra la columna (%d)", total, dmg[f.printer.ID])
+	}
+	// Anulado: sale del historial. Otro producto: vacío.
+	if _, err := f.s.CancelReturn(r1.ID, "prueba", 1); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ = f.s.DamagedHistory(f.printer.ID); len(h) != 1 {
+		t.Errorf("anulado no cuenta: %+v", h)
+	}
+	if h, _ = f.s.DamagedHistory(999999); len(h) != 0 {
+		t.Errorf("otro producto: %+v", h)
+	}
+}
