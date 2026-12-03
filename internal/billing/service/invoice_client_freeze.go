@@ -6,6 +6,8 @@ import (
 
 	"tukifac/pkg/database"
 	"tukifac/pkg/facturador"
+
+	"gorm.io/gorm"
 )
 
 // saleSnapshotAddress devuelve la dirección del cliente congelada en la venta al registrarla (tenant_sale_client_addresses), que
@@ -77,4 +79,19 @@ func (s *BillingService) frozenClientAddress(saleID uint, note bool, tipoDoc, nu
 		return nil, false
 	}
 	return stored.Client.Address, true
+}
+
+// inheritNoteClientAddress congela en la nota (NC/ND) la dirección del cliente: la misma que tenía la venta original al venderla
+// (si esa venta tiene dirección congelada) o, si no, la principal vigente del cliente. Sin cliente no hace nada.
+func inheritNoteClientAddress(db *gorm.DB, noteID, origSaleID uint, contactID *uint) error {
+	if contactID == nil || *contactID == 0 {
+		return nil
+	}
+	if origSaleID > 0 {
+		copied, err := database.CopySaleClientAddress(db, origSaleID, noteID)
+		if err != nil || copied {
+			return err
+		}
+	}
+	return database.SaveSaleClientAddress(db, noteID, *contactID, nil)
 }

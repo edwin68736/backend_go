@@ -345,6 +345,10 @@ func (s *BillingService) resolveInvoiceClient(contact *database.TenantContact, s
 		clientDir = strings.TrimSpace(contact.Address)
 		clientUbigeo = strings.TrimSpace(contact.Ubigeo)
 		clientDir, clientUbigeo = database.NormalizeTenantContactAddressUbigeo(clientDir, clientUbigeo)
+		// La nota lleva la dirección congelada al crearla (heredada de la venta original).
+		if d, u, ok := s.saleSnapshotAddress(saleID, contact.ID); ok {
+			clientDir, clientUbigeo = d, u
+		}
 		switch strings.ToUpper(contact.DocType) {
 		case "DNI", "1":
 			tipoDoc = "1"

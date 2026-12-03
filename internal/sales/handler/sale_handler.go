@@ -661,6 +661,11 @@ func (h *SaleHandler) GetAPI(c fiber.Ctx) error {
 	if sale.ContactID != nil && *sale.ContactID > 0 {
 		var contact database.TenantContact
 		if db(c).First(&contact, *sale.ContactID).Error == nil {
+			// Dirección de ESTA venta (la elegida al vender, congelada); las ventas anteriores a V203 usan la del contacto.
+			saleAddr, saleUbigeo := strings.TrimSpace(contact.Address), strings.TrimSpace(contact.Ubigeo)
+			if row := database.LoadSaleClientAddress(db(c), sale.ID, contact.ID); row != nil {
+				saleAddr, saleUbigeo = strings.TrimSpace(row.Address), strings.TrimSpace(row.Ubigeo)
+			}
 			out["contact"] = fiber.Map{
 				"id":            contact.ID,
 				"doc_type":      contact.DocType,
@@ -671,8 +676,8 @@ func (h *SaleHandler) GetAPI(c fiber.Ctx) error {
 				// address/ubigeo: los necesita DespatchFormModal.tsx al armar la guía de remisión
 				// "desde esta venta" (buildDespatchPrefillFromSaleDetail) — sin esto, el destinatario
 				// siempre quedaba con ubigeo vacío aunque el contacto lo tuviera bien guardado.
-				"address": strings.TrimSpace(contact.Address),
-				"ubigeo":  strings.TrimSpace(contact.Ubigeo),
+				"address": saleAddr,
+				"ubigeo":  saleUbigeo,
 			}
 		}
 	}

@@ -202,6 +202,10 @@ func (s *BillingService) CreateIndependentNote(input IndependentNoteInput) (*dat
 	if err := s.db.Create(&noteSale).Error; err != nil {
 		return nil, nil, fmt.Errorf("crear nota independiente: %w", err)
 	}
+	// Sin venta original: la nota congela la dirección principal vigente del cliente.
+	if err := inheritNoteClientAddress(s.db, noteSale.ID, 0, noteSale.ContactID); err != nil {
+		return nil, nil, err
+	}
 	reserveKind := "credit_note"
 	if docType == "08" {
 		reserveKind = "debit_note"

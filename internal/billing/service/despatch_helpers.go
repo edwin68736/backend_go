@@ -190,11 +190,16 @@ func (s *BillingService) applyDespatchPrefillFromSale(input *CreateDespatchInput
 					input.Destinatario.RznSocial = rzn
 				}
 			}
+			// Dirección: la que se eligió al vender (congelada en la venta origen); sin ella, la del contacto.
+			defAddr, defUbigeo := strings.TrimSpace(contact.Address), strings.TrimSpace(contact.Ubigeo)
+			if row := database.LoadSaleClientAddress(s.db, src.ID, contact.ID); row != nil {
+				defAddr, defUbigeo = strings.TrimSpace(row.Address), strings.TrimSpace(row.Ubigeo)
+			}
 			if strings.TrimSpace(input.Destinatario.Address) == "" {
-				input.Destinatario.Address = strings.TrimSpace(contact.Address)
+				input.Destinatario.Address = defAddr
 			}
 			if strings.TrimSpace(input.Destinatario.Ubigeo) == "" {
-				input.Destinatario.Ubigeo = strings.TrimSpace(contact.Ubigeo)
+				input.Destinatario.Ubigeo = defUbigeo
 			}
 		}
 	}

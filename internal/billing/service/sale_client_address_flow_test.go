@@ -181,3 +181,78 @@ func TestSaleClientAddress_ConversionDeNotaDeVentaHeredaLaElegida(t *testing.T) 
 		t.Fatal("una dirección de otro cliente debía rechazarse al convertir")
 	}
 }
+
+// Regla F4: la NC/ND lleva la dirección que tenía la venta original al venderla (la elegida), aunque después se edite o borre;
+// se verifica en el note_payload_json guardado, creado por el flujo real (CreateCreditNote / CreateDebitNoteForSale).
+func TestSaleClientAddress_NotaDeCreditoYDebitoHeredanLaDeLaVentaOriginal(t *testing.T) {
+	f := newRecipeFlow(t)
+	c := database.TenantContact{Type: "customer", DocType: "RUC", DocNumber: "20100070970", BusinessName: "CLIENTE SAC", Active: true}
+	must(t, f.db.Create(&c).Error)
+	must(t, database.SetContactPrimaryAddress(f.db, c.ID, "Av. Principal 1", "150101", ""))
+	second := database.TenantContactAddress{ContactID: c.ID, Label: "Almacén", Address: "Jr. Almacén 2", Ubigeo: "150101"}
+	must(t, f.db.Create(&second).Error)
+	f.contact = c.ID
+	sale, err := f.quickWithAddress(&second.ID)
+	must(t, err)
+	must(t, f.db.Model(&database.TenantSale{}).Where("id = ?", sale.ID).Update("billing_status", "accepted").Error)
+	must(t, f.db.Create(&database.TenantDocumentSeries{BranchID: 1, SunatCode: "08", Series: "BD01", Category: "nota_debito",
+		DocType: "NOTA_DEBITO", Active: true, Correlative: 1}).Error)
+
+	// La dirección elegida se edita y luego se borra ANTES de crear las notas.
+	must(t, f.db.Model(&database.TenantContactAddress{}).Where("id = ?", second.ID).Update("address", "Jr. Cambiada 77").Error)
+	must(t, f.db.Delete(&database.TenantContactAddress{}, second.ID).Error)
+
+	noteAddr := func(raw string) string {
+		var st struct{ Client map[string]any }
+		must(t, json.Unmarshal([]byte(raw), &st))
+		return addrLine(st.Client)
+	}
+	nc, inv, err := f.billing.CreateCreditNote(sale.ID, "Devolución", "01", nil, 0, "")
+	if nc == nil || inv == nil {
+		t.Fatalf("no se creó la nota de crédito: %v", err)
+	}
+	if got := noteAddr(inv.NotePayloadJSON); got != "Jr. Almacén 2|150101" {
+		t.Fatalf("NC: dirección %q (debía ser la de la venta original)", got)
+	}
+	if row := database.LoadSaleClientAddress(f.db, nc.ID, c.ID); row == nil || row.Address != "Jr. Almacén 2" {
+		t.Fatalf("la NC debía guardar su copia congelada: %+v", row)
+	}
+	nd, ndInv, err := f.billing.CreateDebitNoteForSale(sale.ID, "Intereses", "01")
+	if nd == nil || ndInv == nil {
+		t.Fatalf("no se creó la nota de débito: %v", err)
+	}
+	if got := noteAddr(ndInv.NotePayloadJSON); got != "Jr. Almacén 2|150101" {
+		t.Fatalf("ND: dirección %q (debía ser la de la venta original)", got)
+	}
+}
+
+// Guía de remisión desde una venta: el destinatario y el punto de llegada se prellenan con la dirección ELEGIDA al vender (no la
+// principal ni la actual del contacto); y guardar el destinatario de una guía no pisa la dirección que el contacto ya tiene.
+func TestSaleClientAddress_GuiaDesdeVentaUsaLaDireccionElegida(t *testing.T) {
+	f := newRecipeFlow(t)
+	c := database.TenantContact{Type: "customer", DocType: "RUC", DocNumber: "20100070970", BusinessName: "CLIENTE SAC", Active: true}
+	must(t, f.db.Create(&c).Error)
+	must(t, database.SetContactPrimaryAddress(f.db, c.ID, "Av. Principal 1", "150101", ""))
+	second := database.TenantContactAddress{ContactID: c.ID, Label: "Almacén", Address: "Jr. Almacén 2", Ubigeo: "150101"}
+	must(t, f.db.Create(&second).Error)
+	f.contact = c.ID
+	sale, err := f.quickWithAddress(&second.ID)
+	must(t, err)
+	must(t, f.db.Model(&database.TenantContactAddress{}).Where("id = ?", second.ID).Update("address", "Jr. Cambiada 77").Error)
+
+	var in CreateDespatchInput
+	must(t, f.billing.applyDespatchPrefillFromSale(&in, sale.ID))
+	if in.Destinatario.Address != "Jr. Almacén 2" || in.Destinatario.Ubigeo != "150101" || in.Envio.LlegadaDireccion != "Jr. Almacén 2" {
+		t.Fatalf("guía: destinatario %q/%q, llegada %q (debía ser la elegida al vender)", in.Destinatario.Address, in.Destinatario.Ubigeo, in.Envio.LlegadaDireccion)
+	}
+
+	// El destinatario escrito en la guía no pisa la dirección ya registrada del contacto.
+	_, err = f.billing.resolveOrCreateDespatchContact(DespatchDestinatarioInput{TipoDoc: "6", NumDoc: c.DocNumber, RznSocial: "CLIENTE SAC",
+		Address: "Otra calle 5", Ubigeo: "150102"}, "customer", "20123456789")
+	must(t, err)
+	var after database.TenantContact
+	must(t, f.db.First(&after, c.ID).Error)
+	if after.Address != "Av. Principal 1" || after.Ubigeo != "150101" {
+		t.Fatalf("la guía pisó la dirección del contacto: %q/%q", after.Address, after.Ubigeo)
+	}
+}

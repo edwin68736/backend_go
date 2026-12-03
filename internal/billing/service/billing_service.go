@@ -604,6 +604,9 @@ func (s *BillingService) CreateCreditNote(originalSaleID uint, reason string, re
 		if err := tx.Create(&ncSale).Error; err != nil {
 			return fmt.Errorf("crear venta nota de crédito: %w", err)
 		}
+		if err := inheritNoteClientAddress(tx, ncSale.ID, orig.ID, ncSale.ContactID); err != nil {
+			return err
+		}
 		if err := s.reserveGenericDocument("credit_note", ncSale.ID, ncSale.Number); err != nil {
 			return err
 		}
@@ -727,6 +730,9 @@ func (s *BillingService) CreateDebitNoteForSale(originalSaleID uint, reason stri
 	}
 	if err := s.db.Create(&ndSale).Error; err != nil {
 		return nil, nil, fmt.Errorf("crear venta nota de débito: %w", err)
+	}
+	if err := inheritNoteClientAddress(s.db, ndSale.ID, orig.ID, ndSale.ContactID); err != nil {
+		return nil, nil, err
 	}
 	if err := s.reserveGenericDocument("debit_note", ndSale.ID, ndSale.Number); err != nil {
 		return nil, nil, err
