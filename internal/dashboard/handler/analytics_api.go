@@ -93,6 +93,10 @@ func (h *DashboardHandler) AnalyticsAPI(c fiber.Ctx) error {
 	// suyo, siempre (ver resolveDashboardUser). Es el mismo criterio que usa Inicio.
 	us := resolveDashboardUser(c)
 	userID, restrictUser := us.UserID, us.Restrict
+	var ncUser uint // usuario para ajustar por notas de crédito: solo si el rol está restringido
+	if restrictUser {
+		ncUser = userID
+	}
 
 	now := time.Now()
 	duration := toExclusive.Sub(from)
@@ -104,6 +108,7 @@ func (h *DashboardHandler) AnalyticsAPI(c fiber.Ctx) error {
 	var salesTotal float64
 	var salesCount int64
 	analyticsSaleScope(tdb, from, toExclusive, branchID, userID, restrictUser).Select(sumSalesPENSelect()).Scan(&salesTotal)
+	subtractCreditNotes(tdb, &salesTotal, from, toExclusive, branchID, ncUser)
 	analyticsSaleScope(tdb, from, toExclusive, branchID, userID, restrictUser).Count(&salesCount)
 
 	avgTicket := float64(0)
@@ -114,6 +119,7 @@ func (h *DashboardHandler) AnalyticsAPI(c fiber.Ctx) error {
 	var prevSalesTotal float64
 	qPrev := analyticsSaleScope(tdb, prevFrom, prevToExclusive, branchID, userID, restrictUser)
 	qPrev.Select(sumSalesPENSelect()).Scan(&prevSalesTotal)
+	subtractCreditNotes(tdb, &prevSalesTotal, prevFrom, prevToExclusive, branchID, ncUser)
 
 	changePct := float64(0)
 	if prevSalesTotal > 0 {
@@ -130,9 +136,11 @@ func (h *DashboardHandler) AnalyticsAPI(c fiber.Ctx) error {
 	var salesMonthCalendar float64
 	var salesTodayCount int64
 	analyticsSaleScope(tdb, todayStart, todayEnd, branchID, userID, restrictUser).Select(sumSalesPENSelect()).Scan(&salesToday)
+	subtractCreditNotes(tdb, &salesToday, todayStart, todayEnd, branchID, ncUser)
 	analyticsSaleScope(tdb, todayStart, todayEnd, branchID, userID, restrictUser).Count(&salesTodayCount)
 
 	analyticsSaleScope(tdb, monthStart, monthEnd, branchID, userID, restrictUser).Select(sumSalesPENSelect()).Scan(&salesMonthCalendar)
+	subtractCreditNotes(tdb, &salesMonthCalendar, monthStart, monthEnd, branchID, ncUser)
 
 	// Clientes nuevos (clientes tipo customer/both creados en el rango)
 	var newContacts int64
@@ -191,6 +199,7 @@ func (h *DashboardHandler) AnalyticsAPI(c fiber.Ctx) error {
 		Group("DATE(issue_date)").
 		Order("day").
 		Scan(&daily)
+	daily = subtractCreditNotesDaily(tdb, daily, from, toExclusive, branchID, ncUser)
 	// Días sin ventas con 0 (y fecha "YYYY-MM-DD"): el gráfico no debe saltar días ni curvarse.
 	daily = fillDailySeries(daily, from, toExclusive, now)
 
@@ -200,6 +209,7 @@ func (h *DashboardHandler) AnalyticsAPI(c fiber.Ctx) error {
 	var salesPrevMonth float64
 	qPM := analyticsSaleScope(tdb, prevMonthStart, prevMonthEnd, branchID, userID, restrictUser)
 	qPM.Select(sumSalesPENSelect()).Scan(&salesPrevMonth)
+	subtractCreditNotes(tdb, &salesPrevMonth, prevMonthStart, prevMonthEnd, branchID, ncUser)
 	monthOverMonthPct := float64(0)
 	if salesPrevMonth > 0 {
 		monthOverMonthPct = (salesMonthCalendar - salesPrevMonth) / salesPrevMonth * 100

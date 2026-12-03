@@ -40,6 +40,11 @@ func (h *DashboardHandler) StatsAPI(c fiber.Ctx) error {
 	isAdmin := !us.Restrict
 
 	// KPIs para la página de inicio: ventas hoy, ventas del mes, compras hoy, compras del mes (filtro por usuario si no es Administrador)
+	// Usuario para ajustar por notas de crédito: mismo criterio que salesCond (solo si el rol está restringido).
+	var ncUser uint
+	if !isAdmin && userID != 0 {
+		ncUser = userID
+	}
 	var salesTodayTotal, salesMonthTotal, purchasesTodayTotal, purchasesMonthTotal float64
 	salesCond := "status != ?"
 	salesArgs := []interface{}{"cancelled"}
@@ -52,7 +57,9 @@ func (h *DashboardHandler) StatsAPI(c fiber.Ctx) error {
 		purchasesArgs = append(purchasesArgs, userID)
 	}
 salescope.EmittedSalesNoNotes(tdb.Model(&database.TenantSale{})).Scopes(branchScope(branchID)).Where(salesCond, salesArgs...).Where("issue_date >= ? AND issue_date < ?", todayStart, todayEnd).Select(sumSalesPENSelect()).Scan(&salesTodayTotal)
+	subtractCreditNotes(tdb, &salesTodayTotal, todayStart, todayEnd, branchID, ncUser)
 	salescope.EmittedSalesNoNotes(tdb.Model(&database.TenantSale{})).Scopes(branchScope(branchID)).Where(salesCond, salesArgs...).Where("issue_date >= ? AND issue_date < ?", monthStart, monthEnd).Select(sumSalesPENSelect()).Scan(&salesMonthTotal)
+	subtractCreditNotes(tdb, &salesMonthTotal, monthStart, monthEnd, branchID, ncUser)
 	tdb.Model(&database.TenantPurchase{}).Scopes(purchaseBranchScope(branchID)).Where(purchasesCond, purchasesArgs...).Where("status != ?", "cancelled").Where("issue_date >= ? AND issue_date < ?", todayStart, todayEnd).Select("COALESCE(SUM(" + salecurrency.TotalPENSQL("", "total") + "), 0)").Scan(&purchasesTodayTotal)
 	tdb.Model(&database.TenantPurchase{}).Scopes(purchaseBranchScope(branchID)).Where(purchasesCond, purchasesArgs...).Where("status != ?", "cancelled").Where("issue_date >= ? AND issue_date < ?", monthStart, monthEnd).Select("COALESCE(SUM(" + salecurrency.TotalPENSQL("", "total") + "), 0)").Scan(&purchasesMonthTotal)
 
@@ -61,6 +68,7 @@ salescope.EmittedSalesNoNotes(tdb.Model(&database.TenantSale{})).Scopes(branchSc
 	monthCmpHome := comparisonWindow(monthStart, monthEnd, now)
 	var salesPrevSameDays float64
 	salescope.EmittedSalesNoNotes(tdb.Model(&database.TenantSale{})).Scopes(branchScope(branchID)).Where(salesCond, salesArgs...).Where("issue_date >= ? AND issue_date < ?", monthCmpHome.From, monthCmpHome.ToExclusive).Select(sumSalesPENSelect()).Scan(&salesPrevSameDays)
+	subtractCreditNotes(tdb, &salesPrevSameDays, monthCmpHome.From, monthCmpHome.ToExclusive, branchID, ncUser)
 
 	homeKPIs := fiber.Map{
 		"sales_prev_month_same_days": salesPrevSameDays,
@@ -86,6 +94,7 @@ salescope.EmittedSalesNoNotes(tdb.Model(&database.TenantSale{})).Scopes(branchSc
 	salescope.EmittedSalesNoNotes(tdb.Model(&database.TenantSale{})).Scopes(branchScope(branchID)).
 		Where("issue_date >= ? AND issue_date < ? AND status != ?", monthStart, monthEnd, "cancelled").
 		Select(sumSalesPENSelect()).Scan(&monthSalesTotal)
+	subtractCreditNotes(tdb, &monthSalesTotal, monthStart, monthEnd, branchID, 0)
 	tdb.Model(&database.TenantPurchase{}).Scopes(purchaseBranchScope(branchID)).
 		Where("status != ? AND issue_date >= ? AND issue_date < ?", "cancelled", monthStart, monthEnd).
 		Select("COALESCE(SUM(" + salecurrency.TotalPENSQL("", "total") + "), 0)").Scan(&monthPurchasesTotal)
@@ -103,6 +112,7 @@ salescope.EmittedSalesNoNotes(tdb.Model(&database.TenantSale{})).Scopes(branchSc
 		salescope.EmittedSalesNoNotes(tdb.Model(&database.TenantSale{})).Scopes(branchScope(branchID)).
 			Where("issue_date >= ? AND issue_date < ? AND status != ?", s, e, "cancelled").
 			Select(sumSalesPENSelect()).Scan(&sum)
+		subtractCreditNotes(tdb, &sum, s, e, branchID, 0)
 		monthly[i-1] = MonthAmount{Month: i, Year: now.Year(), Amount: sum}
 	}
 

@@ -53,6 +53,7 @@ func (h *DashboardHandler) Home(c fiber.Ctx) error {
 	salescope.EmittedSalesNoNotes(tdb.Model(&database.TenantSale{})).
 		Where("issue_date >= ? AND issue_date < ? AND status != ?", monthStart, monthEnd, "cancelled").
 		Select(sumSalesPENSelect()).Scan(&monthSalesTotal)
+	subtractCreditNotes(tdb, &monthSalesTotal, monthStart, monthEnd, 0, 0)
 
 	// Compras del mes
 	var monthPurchasesTotal float64
@@ -77,6 +78,7 @@ func (h *DashboardHandler) Home(c fiber.Ctx) error {
 		salescope.EmittedSalesNoNotes(tdb.Model(&database.TenantSale{})).
 			Where("issue_date >= ? AND issue_date < ? AND status != ?", start, end, "cancelled").
 			Select(sumSalesPENSelect()).Scan(&sum)
+		subtractCreditNotes(tdb, &sum, start, end, 0, 0)
 		monthly[i-1] = MonthStat{Label: labels[i-1], Amount: sum}
 		if sum > maxAmount {
 			maxAmount = sum

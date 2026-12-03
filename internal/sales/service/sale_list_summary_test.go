@@ -19,7 +19,7 @@ func setupSaleListSummaryDB(t *testing.T) *gorm.DB {
 		t.Fatal(err)
 	}
 	models := []interface{}{
-		&database.TenantSale{}, &database.TenantSalePayment{}, &database.TenantSaleDetraccion{},
+		&database.TenantSale{}, &database.TenantSalePayment{}, &database.TenantSaleDetraccion{},database.TenantSale{}, &database.TenantSalePayment{}, &database.TenantSaleDetraccion{}, &database.TenantDocumentSeries{},
 	}
 	for _, m := range models {
 		if err := db.AutoMigrate(m); err != nil {

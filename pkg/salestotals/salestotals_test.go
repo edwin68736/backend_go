@@ -7,12 +7,15 @@ import (
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
+
+	"tukifac/pkg/database"
 )
 
 type tSale struct {
 	ID                   uint `gorm:"primaryKey"`
 	DocType              string
 	Total                float64
+	ServiceChargeAmount  float64
 	Currency             string
 	ExchangeRate         float64
 	Status               string
@@ -171,4 +174,43 @@ func TestCompute_FiltroSucursalYUsuario(t *testing.T) {
 	f.BranchID, f.UserID = 0, 8
 	got, _ = Compute(db, f)
 	approx(t, "user8", got.Sunat, 50)
+}
+
+func TestCreditNotesPEN_PorDiaYSinRecargo(t *testing.T) {
+	db := testDB(t)
+	f := add(db, tSale{DocType: "FACTURA", Total: 100, SeriesID: serFactura})
+	add(db, tSale{DocType: "NOTA_CREDITO", Total: 30, ServiceChargeAmount: 5, OriginalSaleID: &f, SeriesID: serNC})
+	add(db, tSale{DocType: "NOTA_CREDITO", Total: 20, OriginalSaleID: &f, SeriesID: serNC, IssueDate: nov.AddDate(0, 0, 1)})
+
+	fl := window()
+	v, err := CreditNotesPEN(db, fl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approx(t, "con recargo", v, 50)
+	fl.ExcludeServiceCharge = true
+	v, _ = CreditNotesPEN(db, fl)
+	approx(t, "sin recargo", v, 45)
+
+	byDay, err := CreditNotesByDay(db, window())
+	if err != nil {
+		t.Fatal(err)
+	}
+	approx(t, "dia 10", byDay["2026-11-10"], 30)
+	approx(t, "dia 11", byDay["2026-11-11"], 20)
+}
+
+func TestSumByKind(t *testing.T) {
+	db := testDB(t)
+	add(db, tSale{DocType: "FACTURA", Total: 100, SeriesID: serFactura})
+	add(db, tSale{DocType: "FACTURA", Total: 70, Status: "cancelled", SeriesID: serFactura})
+	add(db, tSale{DocType: "NOTA_VENTA", Total: 5, SeriesID: serNV})
+	add(db, tSale{DocType: "NOTA_CREDITO", Total: 30, SeriesID: serNC})
+
+	sunat, nv, err := SumByKind(db.Model(&database.TenantSale{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	approx(t, "sunat", sunat, 100)
+	approx(t, "nv", nv, 5)
 }

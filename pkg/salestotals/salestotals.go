@@ -38,6 +38,10 @@ const notaVentaExpr = "(COALESCE(" + kindSeries + ".sunat_code, '') = '" + notaV
 // totalPEN importe de la venta en soles (USD × TC de la venta; PEN o USD sin TC quedan igual).
 var totalPEN = salecurrency.TotalPENSQL(table, table+".total")
 
+// totalPENNoCharge igual que totalPEN pero sin el recargo al consumo (cargo 46): está dentro de total porque el cliente lo paga, pero no es
+// ingreso del negocio. El dashboard lo excluye; el SIRE/registro de ventas lo incluye en el total del comprobante.
+var totalPENNoCharge = salecurrency.TotalPENSQL(table, "("+table+".total - COALESCE("+table+".service_charge_amount, 0))")
+
 // Totals resultado en soles. Todos los campos son importes con IGV (total del documento).
 type Totals struct {
 	Sunat       float64 `json:"sunat"`
@@ -52,6 +56,8 @@ type Filter struct {
 	From, To time.Time
 	BranchID uint
 	UserID   uint
+	// ExcludeServiceCharge resta el recargo al consumo del importe (criterio del dashboard).
+	ExcludeServiceCharge bool
 }
 
 func (f Filter) apply(db *gorm.DB) *gorm.DB {
@@ -92,9 +98,16 @@ func reducingCreditNotes(db *gorm.DB) *gorm.DB {
 		Where(table + ".original_sale_id IN (SELECT o.id FROM tenant_sales o WHERE o.status <> 'cancelled' AND o.deleted_at IS NULL)")
 }
 
-func sumPEN(db *gorm.DB) (float64, error) {
+func (f Filter) amount() string {
+	if f.ExcludeServiceCharge {
+		return totalPENNoCharge
+	}
+	return totalPEN
+}
+
+func sumPEN(db *gorm.DB, f Filter) (float64, error) {
 	var v float64
-	err := db.Select("COALESCE(SUM(" + totalPEN + "), 0)").Scan(&v).Error
+	err := db.Select("COALESCE(SUM(" + f.amount() + "), 0)").Scan(&v).Error
 	return v, err
 }
 
@@ -106,16 +119,59 @@ func notaVentaSales(db *gorm.DB) *gorm.DB { return LiveSales(joinKind(db)).Where
 func Compute(db *gorm.DB, f Filter) (Totals, error) {
 	var t Totals
 	var err error
-	if t.GrossSunat, err = sumPEN(f.apply(sunatSales(db.Model(&database.TenantSale{})))); err != nil {
+	if t.GrossSunat, err = sumPEN(f.apply(sunatSales(db.Model(&database.TenantSale{}))), f); err != nil {
 		return Totals{}, err
 	}
-	if t.NotaVenta, err = sumPEN(f.apply(notaVentaSales(db.Model(&database.TenantSale{})))); err != nil {
+	if t.NotaVenta, err = sumPEN(f.apply(notaVentaSales(db.Model(&database.TenantSale{}))), f); err != nil {
 		return Totals{}, err
 	}
-	if t.CreditNotes, err = sumPEN(f.apply(reducingCreditNotes(db.Model(&database.TenantSale{})))); err != nil {
+	if t.CreditNotes, err = sumPEN(f.apply(reducingCreditNotes(db.Model(&database.TenantSale{}))), f); err != nil {
 		return Totals{}, err
 	}
 	t.Sunat = t.GrossSunat - t.CreditNotes
 	t.Business = t.Sunat + t.NotaVenta
 	return t, nil
 }
+
+// CreditNotesPEN suma en soles las notas de crédito que reducen venta vigente dentro del filtro (por la fecha de emisión de la NOTA,
+// igual que el SIRE). El dashboard la resta de su suma de ventas.
+func CreditNotesPEN(db *gorm.DB, f Filter) (float64, error) {
+	return sumPEN(f.apply(reducingCreditNotes(db.Model(&database.TenantSale{}))), f)
+}
+
+// CreditNotesByDay igual que CreditNotesPEN pero agrupado por día (YYYY-MM-DD) para las series diarias.
+func CreditNotesByDay(db *gorm.DB, f Filter) (map[string]float64, error) {
+	var rows []struct {
+		Day   string
+		Total float64
+	}
+	err := f.apply(reducingCreditNotes(db.Model(&database.TenantSale{}))).
+		Select("DATE(" + table + ".issue_date) AS day, COALESCE(SUM(" + f.amount() + "), 0) AS total").
+		Group("DATE(" + table + ".issue_date)").Scan(&rows).Error
+	out := make(map[string]float64, len(rows))
+	for _, r := range rows {
+		out[r.Day] = r.Total
+	}
+	return out, err
+}
+
+// SumByKind suma en soles, sobre `db` (consulta de tenant_sales YA filtrada por quien llama: ids del reporte, fechas, etc.), las ventas
+// vigentes (no anuladas, no notas) partidas en documentos SUNAT y notas de venta. No aplica la regla de fecha de emisión: eso lo decide
+// el que arma `db` (el reporte puede listar documentos crudos).
+func SumByKind(db *gorm.DB) (sunat, notaVenta float64, err error) {
+	var row struct{ Sunat, NotaVenta float64 }
+	err = joinKind(db).
+		Where(table+".status <> 'cancelled'").
+		Where(table+".doc_type NOT IN ?", salescope.NoteDocTypes).
+		Select("COALESCE(SUM(CASE WHEN " + notaVentaExpr + " THEN 0 ELSE " + totalPEN + " END), 0) AS sunat, " +
+			"COALESCE(SUM(CASE WHEN " + notaVentaExpr + " THEN " + totalPEN + " ELSE 0 END), 0) AS nota_venta").
+		Scan(&row).Error
+	return row.Sunat, row.NotaVenta, err
+}
+
+// CreditNotesScope devuelve `db` restringido a las notas de crédito que reducen venta vigente. El llamador agrega sus filtros
+// (fechas, sucursal, cliente…) y suma con SumPEN.
+func CreditNotesScope(db *gorm.DB) *gorm.DB { return reducingCreditNotes(db) }
+
+// SumPEN suma en soles el total de las filas de `db`.
+func SumPEN(db *gorm.DB) (float64, error) { return sumPEN(db, Filter{}) }
