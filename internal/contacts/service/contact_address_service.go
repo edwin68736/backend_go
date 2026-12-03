@@ -24,7 +24,7 @@ type AddressInput struct {
 // ErrAddressNotFound la dirección no existe o no es de ese contacto.
 var ErrAddressNotFound = errors.New("dirección no encontrada")
 
-func normalizeAddressInput(in AddressInput) (AddressInput, error) {
+func normalizeAddressInput(db *gorm.DB, in AddressInput) (AddressInput, error) {
 	in.Label = strings.TrimSpace(in.Label)
 	in.Address, in.Ubigeo = database.NormalizeTenantContactAddressUbigeo(in.Address, in.Ubigeo)
 	in.Country = NormalizeCountry(in.Country)
@@ -47,7 +47,28 @@ func normalizeAddressInput(in AddressInput) (AddressInput, error) {
 	if in.Address == "" && in.Ubigeo == "" {
 		return in, errors.New("la dirección está vacía")
 	}
+	if in.Ubigeo != "" && !ubigeoInCatalog(db, in.Ubigeo) {
+		return in, fmt.Errorf("el ubigeo %s no existe en el catálogo de distritos", in.Ubigeo)
+	}
 	return in, nil
+}
+
+// ubigeoInCatalog dice si el distrito existe en el catálogo. Un ubigeo inexistente hace abortar la emisión del comprobante («ubigeo
+// no encontrado»), así que se rechaza al guardar la dirección y no al vender. Si el catálogo no está cargado (BD sin sembrar) no se
+// puede afirmar nada y se acepta.
+func ubigeoInCatalog(db *gorm.DB, ubigeo string) bool {
+	if db == nil || !db.Migrator().HasTable(&database.UbiDistrito{}) {
+		return true
+	}
+	var total int64
+	if err := db.Model(&database.UbiDistrito{}).Limit(1).Count(&total).Error; err != nil || total == 0 {
+		return true
+	}
+	var n int64
+	if err := db.Model(&database.UbiDistrito{}).Where("id = ?", ubigeo).Count(&n).Error; err != nil {
+		return true
+	}
+	return n > 0
 }
 
 // ListAddresses direcciones activas del contacto, la principal primero. Si el contacto aún no tiene filas pero sí dirección en sus
@@ -102,7 +123,7 @@ func syncContactAddresses(tx *gorm.DB, contactID uint, inputs []AddressInput) er
 		if strings.TrimSpace(in.Address) == "" && strings.TrimSpace(in.Ubigeo) == "" {
 			continue // fila en blanco del formulario
 		}
-		n, err := normalizeAddressInput(in)
+		n, err := normalizeAddressInput(tx, in)
 		if err != nil {
 			return fmt.Errorf("dirección %d: %w", i+1, err)
 		}
@@ -173,7 +194,7 @@ func syncContactAddresses(tx *gorm.DB, contactID uint, inputs []AddressInput) er
 
 // AddAddress agrega una dirección; si es la primera, o viene marcada, queda como principal.
 func (s *ContactService) AddAddress(contactID uint, in AddressInput) (*database.TenantContactAddress, error) {
-	n, err := normalizeAddressInput(in)
+	n, err := normalizeAddressInput(s.db, in)
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +237,7 @@ func (s *ContactService) AddAddress(contactID uint, in AddressInput) (*database.
 // UpdateAddress cambia los datos de una dirección. Marcarla principal pasa la principal a esta; para quitarle la principal se
 // marca otra (un contacto con direcciones siempre tiene una).
 func (s *ContactService) UpdateAddress(contactID, addressID uint, in AddressInput) (*database.TenantContactAddress, error) {
-	n, err := normalizeAddressInput(in)
+	n, err := normalizeAddressInput(s.db, in)
 	if err != nil {
 		return nil, err
 	}

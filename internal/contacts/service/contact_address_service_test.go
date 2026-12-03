@@ -403,3 +403,28 @@ func TestV202_BackfillRepetibleYSinPisarEdiciones(t *testing.T) {
 		t.Fatalf("no debía haber llaves foráneas: %d", fks)
 	}
 }
+
+// Un ubigeo que no está en el catálogo se rechaza al guardar la dirección (si no, abortaría la emisión del comprobante); con el
+// catálogo sin cargar no se puede afirmar nada y se acepta.
+func TestAddress_UbigeoDebeExistirEnElCatalogo(t *testing.T) {
+	db := setupContactImportAddrDB(t)
+	if err := db.AutoMigrate(&database.UbiDistrito{}); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewContactService(db)
+	c := database.TenantContact{Type: "customer", DocType: "1", DocNumber: "45678912", BusinessName: "X", Active: true}
+	if err := db.Create(&c).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Catálogo vacío: se acepta.
+	if _, err := svc.AddAddress(c.ID, AddressInput{Address: "Calle 1", Ubigeo: "999999"}); err != nil {
+		t.Fatalf("sin catálogo debía aceptar: %v", err)
+	}
+	db.Create(&database.UbiDistrito{ID: "150101", Nombre: "Lima", ProvinciaID: "1501", RegionID: "15"})
+	if _, err := svc.AddAddress(c.ID, AddressInput{Address: "Calle 2", Ubigeo: "150101"}); err != nil {
+		t.Fatalf("ubigeo existente debía aceptarse: %v", err)
+	}
+	if _, err := svc.AddAddress(c.ID, AddressInput{Address: "Calle 3", Ubigeo: "123456"}); err == nil {
+		t.Fatal("ubigeo inexistente debía rechazarse")
+	}
+}

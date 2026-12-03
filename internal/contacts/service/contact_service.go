@@ -258,6 +258,9 @@ func (s *ContactService) Create(input ContactInput) (*database.TenantContact, er
 	}
 
 	addr, ubi := database.NormalizeTenantContactAddressUbigeo(input.Address, input.Ubigeo)
+	if ubi != "" && !ubigeoInCatalog(s.db, ubi) {
+		return nil, fmt.Errorf("el ubigeo %s no existe en el catálogo de distritos", ubi)
+	}
 	contact := &database.TenantContact{
 		Type:                            contactType,
 		DocType:                         docType,
@@ -317,6 +320,9 @@ func (s *ContactService) Update(id uint, input ContactInput) error {
 	}
 
 	addr, ubi := database.NormalizeTenantContactAddressUbigeo(input.Address, input.Ubigeo)
+	if ubi != "" && !ubigeoInCatalog(s.db, ubi) {
+		return fmt.Errorf("el ubigeo %s no existe en el catálogo de distritos", ubi)
+	}
 	updates := map[string]interface{}{
 		"type":                                contactType,
 		"doc_type":                            docType,

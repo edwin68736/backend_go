@@ -164,6 +164,10 @@ func (s *ContactService) BulkImportContacts(items []BulkImportContactItem) (*Bul
 			fail("ubigeo debe tener 6 dígitos")
 			continue
 		}
+		if ubigeo != "" && !ubigeoInCatalog(s.db, ubigeo) {
+			fail("el ubigeo " + ubigeo + " no existe en el catálogo de distritos")
+			continue
+		}
 		country := strings.ToUpper(strings.TrimSpace(item.Country))
 		if country != "" && (len(country) != 2 || country[0] < 'A' || country[0] > 'Z' || country[1] < 'A' || country[1] > 'Z') {
 			fail("país debe ser un código de 2 letras (ej. PE, US)")
