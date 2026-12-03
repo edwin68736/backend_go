@@ -67,3 +67,52 @@ func TestSaleService_List_Summary_BloquesSunatYNotaVenta(t *testing.T) {
 		}
 	}
 }
+
+func TestAffectedDocTypes(t *testing.T) {
+	cases := []struct {
+		p    SaleListParams
+		want string
+	}{
+		{SaleListParams{}, ""},
+		{SaleListParams{SunatCodes: []string{"01", "03"}}, ""},
+		{SaleListParams{SunatCodes: []string{"01"}}, "FACTURA"},
+		{SaleListParams{SunatCodes: []string{"03"}}, "BOLETA"},
+		{SaleListParams{DocType: "BOLETA"}, "BOLETA"},
+	}
+	for _, c := range cases {
+		got := affectedDocTypes(c.p)
+		if c.want == "" && got != nil || c.want != "" && (len(got) != 1 || got[0] != c.want) {
+			t.Errorf("%+v: got %v want %q", c.p, got, c.want)
+		}
+	}
+}
+
+// «Solo facturas»: la NC de una boleta no debe restar.
+func TestSaleService_List_Summary_SoloFacturasNoRestaNCdeBoletas(t *testing.T) {
+	db := setupSaleListSummaryDB(t)
+	if err := db.Create(&database.TenantDocumentSeries{SunatCode: "01"}).Error; err != nil {
+		t.Skip("modelo de series no creable en este esquema:", err)
+	}
+	var fs database.TenantDocumentSeries
+	db.First(&fs)
+	bs := database.TenantDocumentSeries{SunatCode: "03"}
+	db.Create(&bs)
+	now := time.Now()
+	mk := func(s database.TenantSale) uint {
+		s.BranchID, s.UserID, s.IssueDate, s.Status = 1, 1, now, "paid"
+		db.Create(&s)
+		return s.ID
+	}
+	fac := mk(database.TenantSale{Number: "F001-1", DocType: "FACTURA", Total: 1000, SeriesID: fs.ID})
+	bol := mk(database.TenantSale{Number: "B001-1", DocType: "BOLETA", Total: 500, SeriesID: bs.ID})
+	mk(database.TenantSale{Number: "FC01-1", DocType: "NOTA_CREDITO", Total: 30, BillingStatus: "accepted", OriginalSaleID: &fac})
+	mk(database.TenantSale{Number: "BC01-1", DocType: "NOTA_CREDITO", Total: 20, BillingStatus: "accepted", OriginalSaleID: &bol})
+
+	_, _, sum, err := NewSaleService(db).List(SaleListParams{SunatCodes: []string{"01"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(sum.SumSunat-970) > 0.005 {
+		t.Errorf("solo facturas: sum_sunat=%.2f want 970", sum.SumSunat)
+	}
+}

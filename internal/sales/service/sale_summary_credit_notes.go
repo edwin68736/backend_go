@@ -37,6 +37,9 @@ func (s *SaleService) applyCreditNotesToSummary(summary *SaleListSummary, p Sale
 	if p.DateTo != nil {
 		q = q.Where("tenant_sales.issue_date <= ?", p.DateTo)
 	}
+	if types := affectedDocTypes(p); types != nil {
+		q = q.Where("tenant_sales.original_sale_id IN (SELECT o2.id FROM tenant_sales o2 WHERE o2.doc_type IN ?)", types)
+	}
 	if t := strings.TrimSpace(p.Query); t != "" {
 		like := "%" + t + "%"
 		q = q.Joins("LEFT JOIN tenant_contacts tc_nc ON tc_nc.id = tenant_sales.contact_id").
@@ -74,4 +77,31 @@ func creditNotesApplyTo(p SaleListParams) bool {
 		}
 	}
 	return false
+}
+
+// affectedDocTypes tipos de comprobante cuyo total entra en el bloque SUNAT según el filtro: solo facturas, solo boletas, o ambos (nil).
+// Una nota de crédito pertenece al reporte del documento que corrige, no al suyo: con «Solo facturas» no deben restar las notas de boletas.
+func affectedDocTypes(p SaleListParams) []string {
+	has := map[string]bool{}
+	for _, c := range p.SunatCodes {
+		switch strings.TrimSpace(c) {
+		case "01":
+			has["FACTURA"] = true
+		case "03":
+			has["BOLETA"] = true
+		}
+	}
+	switch strings.ToUpper(strings.TrimSpace(p.DocType)) {
+	case "FACTURA":
+		has = map[string]bool{"FACTURA": true}
+	case "BOLETA":
+		has = map[string]bool{"BOLETA": true}
+	}
+	if len(has) != 1 {
+		return nil
+	}
+	for t := range has {
+		return []string{t}
+	}
+	return nil
 }
