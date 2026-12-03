@@ -183,7 +183,7 @@ func (s *BillingService) applyDespatchPrefillFromSale(input *CreateDespatchInput
 		var contact database.TenantContact
 		if err := s.db.First(&contact, *src.ContactID).Error; err == nil {
 			if strings.TrimSpace(input.Destinatario.NumDoc) == "" {
-				tipoDoc, numDoc, rzn, _, err := s.resolveInvoiceClient(&contact)
+				tipoDoc, numDoc, rzn, _, err := s.resolveInvoiceClient(&contact, 0, false)
 				if err == nil {
 					input.Destinatario.TipoDoc = tipoDoc
 					input.Destinatario.NumDoc = numDoc

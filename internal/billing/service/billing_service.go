@@ -272,7 +272,10 @@ func (s *BillingService) emitInvoiceDocument(saleID uint, companyCfg *database.T
 	// contacto no tiene dirección/ubigeo real, se omite el campo entero en vez de fabricar
 	// un valor (ver comentario en NormalizeTenantContactAddressUbigeo).
 	var clientAddr *facturador.InvoiceAddress
-	if clientDir != "" && clientUbigeo != "" {
+	if frozen, ok := s.frozenClientAddress(saleID, false, clientTipoDoc, clientNumDoc); ok {
+		// Reintento: se reenvía la dirección del primer envío (ver frozenClientAddress), no la actual del contacto.
+		clientAddr = frozen
+	} else if clientDir != "" && clientUbigeo != "" {
 		depC, provC, distC, errC := s.resolveUbigeoToAddress(clientUbigeo)
 		if errC != nil {
 			return nil, fmt.Errorf("cliente: %w", errC)

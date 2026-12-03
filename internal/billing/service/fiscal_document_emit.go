@@ -169,7 +169,7 @@ func (s *BillingService) buildNotePayload(noteSaleID uint) (*facturador.NotePayl
 	} else if hasOrig && orig.ContactID != nil {
 		s.db.First(&contact, *orig.ContactID)
 	}
-	clientTipoDoc, clientNumDoc, clientRazon, clientAddr, err := s.resolveInvoiceClient(&contact)
+	clientTipoDoc, clientNumDoc, clientRazon, clientAddr, err := s.resolveInvoiceClient(&contact, noteSaleID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -332,7 +332,8 @@ func formatAffectedDocumentNumber(orig *database.TenantSale) string {
 	return nro
 }
 
-func (s *BillingService) resolveInvoiceClient(contact *database.TenantContact) (tipoDoc, numDoc, rzn string, addr *facturador.InvoiceAddress, err error) {
+// saleID (0 = sin congelar) es la venta/nota cuyo envío previo congela la dirección; note indica si es NC/ND.
+func (s *BillingService) resolveInvoiceClient(contact *database.TenantContact, saleID uint, note bool) (tipoDoc, numDoc, rzn string, addr *facturador.InvoiceAddress, err error) {
 	tipoDoc = "6"
 	numDoc = "00000000000"
 	rzn = "CLIENTE VARIOS"
@@ -374,6 +375,9 @@ func (s *BillingService) resolveInvoiceClient(contact *database.TenantContact) (
 	}
 	// Dirección: SUNAT no la exige para el cliente en NC/ND (solo la del emisor) — si no hay
 	// dirección/ubigeo real, se omite el campo entero (ver NormalizeTenantContactAddressUbigeo).
+	if frozen, ok := s.frozenClientAddress(saleID, note, tipoDoc, numDoc); ok {
+		return tipoDoc, numDoc, rzn, frozen, nil
+	}
 	if clientDir != "" && clientUbigeo != "" {
 		depC, provC, distC, errC := s.resolveUbigeoToAddress(clientUbigeo)
 		if errC != nil {
