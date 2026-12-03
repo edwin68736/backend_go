@@ -82,7 +82,7 @@ El **RUC** de la empresa se toma del objeto **`company.ruc`** del body (debe coi
 | **correlativo** | string | Número correlativo. |
 | **fechaEmision** | string | Fecha y hora ISO 8601 (ej. `"2026-03-06T00:41:04-05:00"`). |
 | **company** | object | Emisor. Debe incluir `ruc`, `razonSocial`, `nombreComercial`, `address`. |
-| **client** | object | Cliente. Debe incluir `tipoDoc`, `numDoc`, `rznSocial`, `address`. |
+| **client** | object | Cliente. Debe incluir `tipoDoc`, `numDoc`, `rznSocial`; `address` opcional. En `client`, `address` es **opcional**: el backend la omite si falta la dirección o el ubigeo (SUNAT no la exige al cliente). Cuando existe, es la dirección **congelada al emitir** (la elegida en la venta, guardada en `tenant_sale_client_addresses`), no la actual del contacto: editar o borrar la dirección después no cambia reenvíos ni notas. |
 | **tipoMoneda** | string | Moneda (ej. `"PEN"`). |
 | **formaPago** | object | Al menos `tipo` (ej. `"Contado"`). |
 | **details** | array | Ítems (al menos uno). Cada ítem con los campos indicados abajo. |

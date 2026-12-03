@@ -70,7 +70,7 @@ Además de los de factura/boleta (company, client, details, totales, leyendas, e
 | **correlativo** | string | Número correlativo. |
 | **fechaEmision** | string | Fecha y hora ISO 8601 (ej. `"2026-03-08T12:00:00-05:00"`). |
 | **company** | object | Emisor (`ruc`, `razonSocial`, `nombreComercial`, `address`). |
-| **client** | object | Cliente (`tipoDoc`, `numDoc`, `rznSocial`, `address`). |
+| **client** | object | Cliente (`tipoDoc`, `numDoc`, `rznSocial`); `address` opcional. En `client`, `address` es **opcional**: el backend la omite si falta la dirección o el ubigeo (SUNAT no la exige al cliente). Cuando existe, es la dirección **congelada al emitir** (la elegida en la venta, guardada en `tenant_sale_client_addresses`), no la actual del contacto: editar o borrar la dirección después no cambia reenvíos ni notas. La nota hereda la dirección del comprobante original. |
 | **tipoMoneda** | string | Moneda (ej. `"PEN"`). |
 | **relDocs** | array | Al menos un documento afectado: `{ "tipoDoc": "01" \| "03", "nroDoc": "SERIE-NUMERO" }`. |
 | **codMotivo** | string | Código del motivo. |
