@@ -284,3 +284,53 @@ func TestGuia_NoEscribeEnElContactoYCongelaSuDireccion(t *testing.T) {
 		t.Fatalf("dirección congelada de la guía mal guardada: %+v", got)
 	}
 }
+
+// Nota independiente (sin venta de Tukifac): lleva la dirección elegida del cliente, congelada en la nota; una dirección que no es
+// del cliente se rechaza ANTES de crear la nota.
+func TestSaleClientAddress_NotaIndependienteUsaLaDireccionElegida(t *testing.T) {
+	f := newRecipeFlow(t)
+	c := database.TenantContact{Type: "customer", DocType: "RUC", DocNumber: "20100070970", BusinessName: "CLIENTE SAC", Active: true}
+	must(t, f.db.Create(&c).Error)
+	must(t, database.SetContactPrimaryAddress(f.db, c.ID, "Av. Principal 1", "150101", ""))
+	second := database.TenantContactAddress{ContactID: c.ID, Label: "Almacén", Address: "Jr. Almacén 2", Ubigeo: "150101"}
+	must(t, f.db.Create(&second).Error)
+	other := database.TenantContact{Type: "customer", DocType: "RUC", DocNumber: "20100070971", BusinessName: "OTRO", Active: true}
+	must(t, f.db.Create(&other).Error)
+	foreign := database.TenantContactAddress{ContactID: other.ID, Label: "x", Address: "Ajena 9", Ubigeo: "150101"}
+	must(t, f.db.Create(&foreign).Error)
+
+	must(t, f.db.Create(&database.TenantDocumentSeries{BranchID: 1, SunatCode: "07", Series: "FC01", Category: "nota_credito",
+		DocType: "NOTA_CREDITO", Active: true, Correlative: 1}).Error)
+
+	in := IndependentNoteInput{BranchID: 1, DocType: "07", ReasonCode: "01", Reason: "Anulación", AffectedDocType: "01",
+		AffectedSeries: "F001", AffectedNumber: "12", ContactID: c.ID, Currency: "PEN",
+		Items: []IndependentNoteItemInput{{Code: "S001", Description: "Servicio", Unit: "ZZ", Quantity: 1, UnitPrice: 118, IgvAffectationType: "10"}}}
+
+	var before int64
+	f.db.Model(&database.TenantSale{}).Count(&before)
+	bad := in
+	bad.ContactAddressID = &foreign.ID
+	if _, _, err := f.billing.CreateIndependentNote(bad); err == nil {
+		t.Fatal("una dirección de otro cliente debía rechazarse")
+	}
+	var after int64
+	f.db.Model(&database.TenantSale{}).Count(&after)
+	if after != before {
+		t.Fatalf("la nota rechazada dejó %d venta(s) a medias", after-before)
+	}
+
+	good := in
+	good.ContactAddressID = &second.ID
+	note, inv, err := f.billing.CreateIndependentNote(good)
+	if note == nil || inv == nil {
+		t.Fatalf("no se creó la nota independiente: %v", err)
+	}
+	if row := database.LoadSaleClientAddress(f.db, note.ID, c.ID); row == nil || row.Address != "Jr. Almacén 2" {
+		t.Fatalf("la nota debía congelar la dirección elegida: %+v", row)
+	}
+	var st struct{ Client map[string]any }
+	must(t, json.Unmarshal([]byte(inv.NotePayloadJSON), &st))
+	if got := addrLine(st.Client); got != "Jr. Almacén 2|150101" {
+		t.Fatalf("payload de la nota: dirección %q (debía ser la elegida)", got)
+	}
+}

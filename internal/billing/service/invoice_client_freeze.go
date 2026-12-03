@@ -83,7 +83,7 @@ func (s *BillingService) frozenClientAddress(saleID uint, note bool, tipoDoc, nu
 
 // inheritNoteClientAddress congela en la nota (NC/ND) la dirección del cliente: la misma que tenía la venta original al venderla
 // (si esa venta tiene dirección congelada) o, si no, la principal vigente del cliente. Sin cliente no hace nada.
-func inheritNoteClientAddress(db *gorm.DB, noteID, origSaleID uint, contactID *uint) error {
+func inheritNoteClientAddress(db *gorm.DB, noteID, origSaleID uint, contactID *uint, addressID ...*uint) error {
 	if contactID == nil || *contactID == 0 {
 		return nil
 	}
@@ -93,5 +93,9 @@ func inheritNoteClientAddress(db *gorm.DB, noteID, origSaleID uint, contactID *u
 			return err
 		}
 	}
-	return database.SaveSaleClientAddress(db, noteID, *contactID, nil)
+	var chosen *uint
+	if len(addressID) > 0 {
+		chosen = addressID[0]
+	}
+	return database.SaveSaleClientAddress(db, noteID, *contactID, chosen)
 }

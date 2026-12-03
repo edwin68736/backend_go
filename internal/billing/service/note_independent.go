@@ -1,12 +1,12 @@
 package service
 
 import (
-	"tukifac/pkg/salecurrency"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+	"tukifac/pkg/salecurrency"
 
 	salesvc "tukifac/internal/sales/service"
 	"tukifac/pkg/billingstate"
@@ -41,12 +41,14 @@ type IndependentNoteInput struct {
 	ReasonCode string `json:"reason_code"` // catálogo SUNAT 09/10
 	Reason     string `json:"reason"`
 	// AffectedDocType "01" factura, "03" boleta — el comprobante que la nota modifica.
-	AffectedDocType string                     `json:"affected_doc_type"`
-	AffectedSeries  string                     `json:"affected_series"`
-	AffectedNumber  string                     `json:"affected_number"`
-	ContactID       uint                       `json:"contact_id"`
-	Currency        string                     `json:"currency"`
-	Items           []IndependentNoteItemInput `json:"items"`
+	AffectedDocType string `json:"affected_doc_type"`
+	AffectedSeries  string `json:"affected_series"`
+	AffectedNumber  string `json:"affected_number"`
+	ContactID       uint   `json:"contact_id"`
+	// ContactAddressID: dirección del cliente elegida para esta nota (nil = la principal). Debe ser del contacto.
+	ContactAddressID *uint                      `json:"contact_address_id"`
+	Currency         string                     `json:"currency"`
+	Items            []IndependentNoteItemInput `json:"items"`
 }
 
 // CreateIndependentNote genera y envía una NC/ND que no nace de una venta emitida por
@@ -98,6 +100,12 @@ func (s *BillingService) CreateIndependentNote(input IndependentNoteInput) (*dat
 	var contact database.TenantContact
 	if err := s.db.First(&contact, input.ContactID).Error; err != nil {
 		return nil, nil, errors.New("cliente no encontrado")
+	}
+	// Antes de crear nada: una dirección que no es del cliente se rechaza sin dejar una nota a medias.
+	if input.ContactAddressID != nil {
+		if _, err := database.ResolveContactAddressForSale(s.db, contact.ID, input.ContactAddressID); err != nil {
+			return nil, nil, err
+		}
 	}
 	if len(input.Items) == 0 {
 		return nil, nil, errors.New("agregue al menos un ítem")
@@ -202,8 +210,8 @@ func (s *BillingService) CreateIndependentNote(input IndependentNoteInput) (*dat
 	if err := s.db.Create(&noteSale).Error; err != nil {
 		return nil, nil, fmt.Errorf("crear nota independiente: %w", err)
 	}
-	// Sin venta original: la nota congela la dirección principal vigente del cliente.
-	if err := inheritNoteClientAddress(s.db, noteSale.ID, 0, noteSale.ContactID); err != nil {
+	// Sin venta original: la nota congela la dirección elegida (o la principal vigente) del cliente.
+	if err := inheritNoteClientAddress(s.db, noteSale.ID, 0, noteSale.ContactID, input.ContactAddressID); err != nil {
 		return nil, nil, err
 	}
 	reserveKind := "credit_note"
