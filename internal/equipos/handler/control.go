@@ -11,7 +11,7 @@ import (
 // ── Retornos ───────────────────────────────────────────────────────────────
 
 func (h *Handler) ListReturns(c fiber.Ctx) error {
-	rows, err := svc().ListReturns(c.Query("status"))
+	rows, err := svc().SearchReturns(c.Query("status"), c.Query("q"))
 	if err != nil {
 		return fail(c, err)
 	}

@@ -56,6 +56,7 @@ func RegisterRoutes(saAPI fiber.Router) {
 	saAPI.Get("/equipos/stock", p("equipos.stock_view"), h.StockReport)
 	saAPI.Get("/equipos/stock/:productId/movements", p("equipos.stock_view"), h.ProductMovements)
 	saAPI.Get("/equipos/stock/:productId/damaged", p("equipos.stock_view"), h.DamagedHistory)
+	saAPI.Post("/equipos/stock/damaged", p("equipos.stock_adjust"), h.MarkDamaged)
 	saAPI.Post("/equipos/stock/movements", p("equipos.stock_adjust"), h.AddMovement)
 	saAPI.Get("/equipos/stock/warehouses", p("equipos.stock_view"), h.StockByWarehouse)
 

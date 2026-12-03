@@ -2,11 +2,14 @@ package service
 
 import (
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
 
 	"tukifac/pkg/database"
+
+	"gorm.io/gorm"
 )
 
 // semaphore estado del stock contra los umbrales del producto (misma regla que el Stock Maestro del Excel):
@@ -63,6 +66,7 @@ type StockRow struct {
 	ProductID   uint   `json:"product_id"`
 	Code        string `json:"code"`
 	Name        string `json:"name"`
+	Notes       string `json:"product_notes"` // notas del catálogo (p. ej. tipo de conexión)
 	Kind        string `json:"kind"`
 	Opening     int    `json:"opening"`
 	Ingresos    int    `json:"ingresos"`
@@ -98,7 +102,7 @@ func (s *Service) StockReport(period string) ([]StockRow, error) {
 		if _, ok := rows[p.ID]; ok {
 			return
 		}
-		rows[p.ID] = &StockRow{ProductID: p.ID, Code: p.Code, Name: p.Name, Kind: p.Kind, Yellow: p.YellowThreshold, Green: p.GreenThreshold}
+		rows[p.ID] = &StockRow{ProductID: p.ID, Code: p.Code, Name: p.Name, Notes: p.Notes, Kind: p.Kind, Yellow: p.YellowThreshold, Green: p.GreenThreshold}
 		order = append(order, p.ID)
 	}
 	for _, p := range products {
@@ -185,7 +189,7 @@ func (s *Service) StockReport(period string) ([]StockRow, error) {
 			}
 		case database.EquipMoveReingreso:
 			r.Reentries += g.Total
-		case database.EquipMoveAjuste, database.EquipMoveBaja, database.EquipMoveTransferOut:
+		case database.EquipMoveAjuste, database.EquipMoveBaja, database.EquipMoveDanado, database.EquipMoveTransferOut:
 			r.Adjustments += g.Total
 		}
 	}
@@ -384,27 +388,39 @@ func (s *Service) damagedByProduct() (map[uint]int, error) {
 			out[it.ProductID] += it.Quantity
 		}
 	}
+	// Los marcados a mano como dañados (movimiento «danado», negativo) también cuentan.
+	var manual []struct {
+		ProductID uint
+		Total     int
+	}
+	if err := s.db.Model(&database.EquipStockMovement{}).Select("product_id, COALESCE(SUM(-quantity), 0) AS total").
+		Where("movement_type = ?", database.EquipMoveDanado).Group("product_id").Scan(&manual).Error; err != nil {
+		return nil, err
+	}
+	for _, m := range manual {
+		out[m.ProductID] += m.Total
+	}
 	return out, nil
 }
 
-// DamagedEntry un retorno recibido «dañado» que aportó unidades de un producto al contador de dañados.
+// DamagedEntry una entrada del historial de dañados de un producto: un retorno recibido dañado o un marcado manual.
 type DamagedEntry struct {
+	Source       string     `json:"source"` // retorno | manual
 	ReturnID     uint       `json:"return_id"`
 	ReturnNumber int        `json:"return_number"`
 	OrderID      *uint      `json:"order_id"`
 	OrderNumber  int        `json:"order_number"`
 	CustomerName string     `json:"customer_name"`
 	Quantity     int        `json:"quantity"`
-	ReceivedAt   *time.Time `json:"received_at"`
+	ReceivedAt   *time.Time `json:"received_at"` // fecha del retorno recibido o del marcado
 	Notes        string     `json:"notes"`
 }
 
-// DamagedHistory historial de dañados de un producto: los retornos recibidos en estado «dañado» que lo incluyen
-// (los mismos que suman la columna «Dañados» del stock), del más reciente al más antiguo.
+// DamagedHistory historial de dañados de un producto: retornos recibidos «dañado» + marcados a mano (los mismos que
+// suman la columna «Dañados» del stock), del más reciente al más antiguo.
 func (s *Service) DamagedHistory(productID uint) ([]DamagedEntry, error) {
 	var rets []database.EquipReturn
-	if err := s.db.Where("status = ? AND `condition` = ?", "recibido", "danado").
-		Order("received_at DESC, return_number DESC, id DESC").Find(&rets).Error; err != nil {
+	if err := s.db.Where("status = ? AND `condition` = ?", "recibido", "danado").Find(&rets).Error; err != nil {
 		return nil, err
 	}
 	out := []DamagedEntry{}
@@ -422,13 +438,125 @@ func (s *Service) DamagedHistory(productID uint) ([]DamagedEntry, error) {
 		if qty == 0 {
 			continue
 		}
-		e := DamagedEntry{ReturnID: r.ID, ReturnNumber: r.ReturnNumber, OrderID: r.OrderID, CustomerName: r.CustomerName, Quantity: qty, ReceivedAt: r.ReceivedAt, Notes: r.Notes}
+		e := DamagedEntry{Source: "retorno", ReturnID: r.ID, ReturnNumber: r.ReturnNumber, OrderID: r.OrderID, CustomerName: r.CustomerName, Quantity: qty, ReceivedAt: r.ReceivedAt, Notes: r.Notes}
 		if r.OrderID != nil {
 			var n struct{ OrderNumber int }
 			_ = s.db.Model(&database.EquipOrder{}).Select("order_number").Where("id = ?", *r.OrderID).Scan(&n).Error
 			e.OrderNumber = n.OrderNumber
 		}
 		out = append(out, e)
+	}
+	var manual []database.EquipStockMovement
+	if err := s.db.Where("product_id = ? AND movement_type = ?", productID, database.EquipMoveDanado).Find(&manual).Error; err != nil {
+		return nil, err
+	}
+	for _, m := range manual {
+		at := m.OccurredAt
+		out = append(out, DamagedEntry{Source: "manual", Quantity: -m.Quantity, ReceivedAt: &at, Notes: m.Note})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i].ReceivedAt, out[j].ReceivedAt
+		switch {
+		case a == nil:
+			return false
+		case b == nil:
+			return true
+		}
+		return a.After(*b)
+	})
+	return out, nil
+}
+
+// DamagedLine un producto y la cantidad que pasa a dañado.
+type DamagedLine struct {
+	ProductID uint `json:"product_id"`
+	Quantity  int  `json:"quantity"`
+}
+
+// DamagedInput «Marcar dañado»: equipos que hoy están en el stock de la oficina pero están dañados. Un solo registro
+// con varias líneas (carga en bloque) y una nota común.
+type DamagedInput struct {
+	Items       []DamagedLine `json:"items"`
+	OccurredAt  *time.Time    `json:"occurred_at"`
+	Note        string        `json:"note"`
+	OrderNumber int           `json:"order_number"` // opcional: pedido de referencia
+}
+
+// MarkDamaged descuenta del Almacén 1 las unidades indicadas y las suma a «Dañados» (movimiento «danado»). Todo o nada:
+// no se puede marcar más de lo que hay en el stock de la oficina.
+func (s *Service) MarkDamaged(in DamagedInput, userID uint) ([]database.EquipStockMovement, error) {
+	note := strings.TrimSpace(in.Note)
+	if note == "" {
+		return nil, invalid("la nota es obligatoria (ej. «Dañados por humedad en bodega»)")
+	}
+	if len(in.Items) == 0 {
+		return nil, invalid("agrega al menos un producto")
+	}
+	at := time.Now()
+	if in.OccurredAt != nil && !in.OccurredAt.IsZero() {
+		at = *in.OccurredAt
+	}
+	if at.After(time.Now().Add(24 * time.Hour)) {
+		return nil, invalid("la fecha no puede ser futura")
+	}
+	if closed, err := s.periodClosed(at); err != nil {
+		return nil, err
+	} else if closed != "" {
+		return nil, invalid("el período %s está cerrado: reábrelo para registrar movimientos en esa fecha", closed)
+	}
+	if in.OrderNumber > 0 {
+		var c int64
+		if err := s.db.Model(&database.EquipOrder{}).Where("order_number = ?", in.OrderNumber).Count(&c).Error; err != nil {
+			return nil, err
+		}
+		if c == 0 {
+			return nil, invalid("el pedido N° %d no existe", in.OrderNumber)
+		}
+		note = fmt.Sprintf("Pedido N° %d · %s", in.OrderNumber, note)
+	}
+	if len(note) > 255 {
+		return nil, invalid("la nota es demasiado larga (máximo 255 caracteres)")
+	}
+	want := map[uint]int{}
+	order := []uint{}
+	for _, l := range in.Items {
+		if l.ProductID == 0 || l.Quantity <= 0 {
+			return nil, invalid("cada línea necesita producto y una cantidad mayor a 0")
+		}
+		if _, dup := want[l.ProductID]; !dup {
+			order = append(order, l.ProductID)
+		}
+		want[l.ProductID] += l.Quantity
+	}
+	stock, err := s.stockTotals()
+	if err != nil {
+		return nil, err
+	}
+	var uid *uint
+	if userID > 0 {
+		u := userID
+		uid = &u
+	}
+	var out []database.EquipStockMovement
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		for _, pid := range order {
+			var p database.EquipProduct
+			if found, _ := findOne(tx, &p, "id = ?", pid); !found {
+				return invalid("producto no encontrado")
+			}
+			if want[pid] > stock[pid] {
+				return invalid("%s: solo hay %d en el stock de la oficina, no se pueden marcar %d como dañados", p.Code, stock[pid], want[pid])
+			}
+			m := database.EquipStockMovement{ProductID: pid, OccurredAt: at, MovementType: database.EquipMoveDanado, Quantity: -want[pid], Note: note, CreatedBy: uid}
+			if err := tx.Create(&m).Error; err != nil {
+				return err
+			}
+			out = append(out, m)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }

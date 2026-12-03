@@ -29,6 +29,7 @@ const (
 	EquipMoveReingreso   = "reingreso_retorno"     // equipo devuelto en buen estado (+)
 	EquipMoveAjuste      = "ajuste"                // corrección con nota (±)
 	EquipMoveBaja        = "baja"                  // equipo dañado/perdido (−)
+	EquipMoveDanado      = "danado"                // equipo marcado como dañado en la oficina (−); suma a «Dañados»
 	EquipMoveTransferOut = "transferencia_salida"  // sale de un almacén hacia otro (−)
 	EquipMoveTransferIn  = "transferencia_ingreso" // llega a un almacén desde otro (+)
 	EquipPeriodLayoutYM  = "2006-01"

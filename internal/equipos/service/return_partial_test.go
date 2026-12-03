@@ -1,6 +1,11 @@
 package service
 
-import "testing"
+import (
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
 
 // Retorno parcial: devolver solo parte de lo enviado (caso pedido 98: de 2 TK-E583, 1 dañada) sin cerrar todo el pedido.
 
@@ -158,5 +163,91 @@ func TestDamagedHistory_coincideConLaColumnaDanados(t *testing.T) {
 	}
 	if h, _ = f.s.DamagedHistory(999999); len(h) != 0 {
 		t.Errorf("otro producto: %+v", h)
+	}
+}
+
+func TestMarkDamaged_descuentaDeOficinaYSumaADanados(t *testing.T) {
+	f := newFixture(t)
+	before := f.stock(t, f.printer.ID)
+	ms, err := f.s.MarkDamaged(DamagedInput{Items: []DamagedLine{{ProductID: f.printer.ID, Quantity: 2}}, Note: "humedad en bodega"}, 1)
+	if err != nil || len(ms) != 1 || ms[0].Quantity != -2 || ms[0].MovementType != "danado" {
+		t.Fatalf("marcar: %v %+v", err, ms)
+	}
+	if got := f.stock(t, f.printer.ID); got != before-2 {
+		t.Fatalf("stock %d, quería %d", got, before-2)
+	}
+	if dmg, _ := f.s.damagedByProduct(); dmg[f.printer.ID] != 2 {
+		t.Fatalf("dañados = %d, quería 2", dmg[f.printer.ID])
+	}
+	// Stock Maestro: sigue cuadrando (el movimiento cae en «Ajustes») y la columna Dañados lo incluye.
+	rows, err := f.s.StockReport(time.Now().Format("2006-01"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if r.ProductID == f.printer.ID && (r.Damaged != 2 || r.Current != before-2 || r.Adjustments != -2) {
+			t.Errorf("fila de stock: %+v", r)
+		}
+	}
+	// Historial unificado: manual + retorno dañado.
+	o := f.shipped(t, 2, 100)
+	r, _ := f.returnFor(t, o.ID, 1)
+	if _, err := f.s.UpdateReturn(r.ID, ReturnUpdate{Status: "recibido"}, 1); err != nil {
+		t.Fatal(err)
+	}
+	h, _ := f.s.DamagedHistory(f.printer.ID)
+	total, manual := 0, 0
+	for _, e := range h {
+		total += e.Quantity
+		if e.Source == "manual" {
+			manual++
+		}
+	}
+	if len(h) != 2 || manual != 1 || total != 3 {
+		t.Fatalf("historial unificado: %+v", h)
+	}
+}
+
+func TestMarkDamaged_validaciones(t *testing.T) {
+	f := newFixture(t)
+	stock := f.stock(t, f.printer.ID)
+	bad := []DamagedInput{
+		{Items: []DamagedLine{{ProductID: f.printer.ID, Quantity: 1}}},                                         // sin nota
+		{Note: "x"},                                                                                              // sin líneas
+		{Note: "x", Items: []DamagedLine{{ProductID: f.printer.ID, Quantity: 0}}},                               // cantidad 0
+		{Note: "x", Items: []DamagedLine{{ProductID: f.printer.ID, Quantity: stock + 1}}},                       // más que el stock
+		{Note: "x", Items: []DamagedLine{{ProductID: f.printer.ID, Quantity: 1}}, OrderNumber: 999999},          // pedido inexistente
+		{Note: "x", Items: []DamagedLine{{ProductID: 999999, Quantity: 1}}},                                      // producto inexistente
+		{Note: "x", Items: []DamagedLine{{ProductID: f.printer.ID, Quantity: stock}, {ProductID: f.printer.ID, Quantity: 1}}}, // suma de líneas repetidas supera el stock
+	}
+	for i, in := range bad {
+		if _, err := f.s.MarkDamaged(in, 1); err == nil || !IsValidation(err) {
+			t.Errorf("caso %d debía rechazarse: %v", i, err)
+		}
+	}
+	if got := f.stock(t, f.printer.ID); got != stock {
+		t.Fatalf("un rechazo no debe mover el stock: %d vs %d", got, stock)
+	}
+	// Con pedido de referencia: queda en la nota.
+	o := f.shipped(t, 1, 50)
+	ms, err := f.s.MarkDamaged(DamagedInput{Note: "golpe", Items: []DamagedLine{{ProductID: f.printer.ID, Quantity: 1}}, OrderNumber: o.OrderNumber}, 1)
+	if err != nil || !strings.Contains(ms[0].Note, "Pedido N°") {
+		t.Fatalf("referencia al pedido: %v %+v", err, ms)
+	}
+}
+
+func TestSearchReturns_porClientePedidoYPersona(t *testing.T) {
+	f := newFixture(t)
+	o := f.shipped(t, 2, 100)
+	r, err := f.s.CreateReturn(ReturnInput{OrderID: o.ID, Pickup: PickupPerson{Name: "Zulema Quispe"}}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func(q string) int { rows, _ := f.s.SearchReturns("", q); return len(rows) }
+	if count("") != 1 || count(strings.ToLower(r.CustomerName[:3])) != 1 || count("zulema") != 1 || count(strconv.Itoa(o.OrderNumber)) != 1 || count("noexiste") != 0 {
+		t.Errorf("búsqueda: %d %d %d %d %d", count(""), count(strings.ToLower(r.CustomerName[:3])), count("zulema"), count(strconv.Itoa(o.OrderNumber)), count("noexiste"))
+	}
+	if rows, _ := f.s.SearchReturns("recibido", "zulema"); len(rows) != 0 {
+		t.Error("el estado se combina con el texto")
 	}
 }

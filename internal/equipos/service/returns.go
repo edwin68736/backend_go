@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -472,8 +473,22 @@ func (s *Service) Reship(returnID uint, userID uint) (*OrderResult, error) {
 }
 
 // ListReturns lista los retornos (más recientes primero); status vacío = todos.
-func (s *Service) ListReturns(status string) ([]ReturnView, error) {
+func (s *Service) ListReturns(status string) ([]ReturnView, error) { return s.SearchReturns(status, "") }
+
+// SearchReturns lista los retornos filtrando por estado y por un texto libre: cliente, guía, equipos, persona que
+// recoge (nombre o documento) y, si es un número, el N° de retorno o de pedido.
+func (s *Service) SearchReturns(status, q string) ([]ReturnView, error) {
 	tx := s.db.Model(&database.EquipReturn{})
+	if q = strings.TrimSpace(q); q != "" {
+		like := "%" + strings.ToLower(strings.NewReplacer("%", "", "_", "").Replace(q)) + "%"
+		cond := "LOWER(customer_name) LIKE ? OR LOWER(guide_number) LIKE ? OR LOWER(items_text) LIKE ? OR LOWER(pickup_name) LIKE ? OR LOWER(pickup_doc) LIKE ?"
+		args := []any{like, like, like, like, like}
+		if n, err := strconv.Atoi(q); err == nil {
+			cond += " OR return_number = ? OR order_id IN (SELECT id FROM equip_orders WHERE order_number = ?)"
+			args = append(args, n, n)
+		}
+		tx = tx.Where(cond, args...)
+	}
 	switch status {
 	case "":
 	case "abiertos":

@@ -236,6 +236,23 @@ func (h *Handler) DamagedHistory(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": rows})
 }
 
+// MarkDamaged POST /equipos/stock/damaged — «Marcar dañado» en bloque (pide el PIN de seguridad).
+func (h *Handler) MarkDamaged(c fiber.Ctx) error {
+	if !requirePin(c) {
+		return nil
+	}
+	var in service.DamagedInput
+	if err := c.Bind().JSON(&in); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Datos inválidos"})
+	}
+	ms, err := svc().MarkDamaged(in, userID(c))
+	if err != nil {
+		return fail(c, err)
+	}
+	audit(c, "equip_stock_marked_damaged", "equip_stock_movement", ms[0].ID, in)
+	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": ms})
+}
+
 func (h *Handler) AddMovement(c fiber.Ctx) error {
 	var in service.MovementInput
 	if err := c.Bind().JSON(&in); err != nil {
