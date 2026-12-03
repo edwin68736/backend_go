@@ -2075,6 +2075,12 @@ func (s *BillingService) CreateAndSendDespatch(input CreateDespatchInput) (*data
 	if err := s.db.Create(&guiaSale).Error; err != nil {
 		return nil, fmt.Errorf("crear venta guía: %w", err)
 	}
+	// Dirección del destinatario tal como se envió en la guía: congelada en la venta-guía, no tomada del contacto vivo.
+	if contactID != nil {
+		if err := database.SaveSaleClientAddressText(s.db, guiaSale.ID, *contactID, contactParty.Address, contactParty.Ubigeo); err != nil {
+			return nil, fmt.Errorf("guardar dirección de la guía: %w", err)
+		}
+	}
 	for _, d := range input.Details {
 		unit := d.Unidad
 		if unit == "" {

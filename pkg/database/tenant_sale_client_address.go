@@ -92,6 +92,25 @@ func SaveSaleClientAddress(tx *gorm.DB, saleID, contactID uint, addressID *uint)
 	return tx.Create(row).Error
 }
 
+// SaveSaleClientAddressText congela en la venta una dirección ESCRITA por el usuario (la guía de remisión lleva la que se tipeó o se
+// eligió en el formulario, que es la que se envió a SUNAT), sin tocar el directorio del cliente. Si coincide con una de las
+// direcciones del contacto se guarda su id como referencia. Sin tabla o sin cliente no hace nada.
+func SaveSaleClientAddressText(tx *gorm.DB, saleID, contactID uint, address, ubigeo string) error {
+	if saleID == 0 || contactID == 0 || !tx.Migrator().HasTable(&TenantSaleClientAddress{}) {
+		return nil
+	}
+	address, ubigeo = NormalizeTenantContactAddressUbigeo(address, ubigeo)
+	row := TenantSaleClientAddress{SaleID: saleID, ContactID: contactID, Address: address, Ubigeo: ubigeo}
+	if tx.Migrator().HasTable(&TenantContactAddress{}) {
+		var a TenantContactAddress
+		if err := tx.Where("contact_id = ? AND address = ? AND ubigeo = ?", contactID, address, ubigeo).First(&a).Error; err == nil {
+			id := a.ID
+			row.ContactAddressID, row.Label, row.Country = &id, a.Label, a.Country
+		}
+	}
+	return tx.Create(&row).Error
+}
+
 // CopySaleClientAddress copia la dirección congelada de una venta a otra (nota de venta → comprobante electrónico: el cliente
 // recibe en la factura la misma dirección que se eligió al vender la nota). Devuelve false si la venta origen no tenía fila.
 func CopySaleClientAddress(tx *gorm.DB, fromSaleID, toSaleID uint) (bool, error) {

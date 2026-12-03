@@ -256,3 +256,31 @@ func TestSaleClientAddress_GuiaDesdeVentaUsaLaDireccionElegida(t *testing.T) {
 		t.Fatalf("la guía pisó la dirección del contacto: %q/%q", after.Address, after.Ubigeo)
 	}
 }
+
+// La guía no escribe en el contacto aunque este no tenga dirección: con varias direcciones por cliente, el punto de llegada de
+// un traslado puntual no debe volverse «la» dirección. Lo escrito en la guía queda congelado en la venta-guía.
+func TestGuia_NoEscribeEnElContactoYCongelaSuDireccion(t *testing.T) {
+	f := newRecipeFlow(t)
+	c := database.TenantContact{Type: "customer", DocType: "RUC", DocNumber: "20100070970", BusinessName: "CLIENTE SIN DIRECCION", Active: true}
+	must(t, f.db.Create(&c).Error)
+	f.contact = c.ID
+	id, err := f.billing.resolveOrCreateDespatchContact(DespatchDestinatarioInput{TipoDoc: "6", NumDoc: c.DocNumber, RznSocial: "X",
+		Address: "Calle del traslado 9", Ubigeo: "150102"}, "customer", "20123456789")
+	must(t, err)
+	if id == nil || *id != c.ID {
+		t.Fatalf("debía resolver al contacto existente, got %v", id)
+	}
+	var after database.TenantContact
+	must(t, f.db.First(&after, c.ID).Error)
+	if after.Address != "" || after.Ubigeo != "" {
+		t.Fatalf("la guía llenó la dirección del contacto: %q/%q", after.Address, after.Ubigeo)
+	}
+
+	sale, err := f.quickWithAddress(nil)
+	must(t, err)
+	must(t, database.SaveSaleClientAddressText(f.db, sale.ID+1000, c.ID, " Calle del traslado 9 ", "150102"))
+	got := database.LoadSaleClientAddress(f.db, sale.ID+1000, c.ID)
+	if got == nil || got.Address != "Calle del traslado 9" || got.Ubigeo != "150102" {
+		t.Fatalf("dirección congelada de la guía mal guardada: %+v", got)
+	}
+}

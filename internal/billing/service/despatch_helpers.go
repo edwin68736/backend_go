@@ -299,20 +299,8 @@ func (s *BillingService) resolveOrCreateDespatchContact(dest DespatchDestinatari
 	var contact database.TenantContact
 	err := s.db.Where("doc_number = ? AND active = ?", numDoc, true).First(&contact).Error
 	if err == nil {
-		// Guarda lo que el usuario completó en la guía solo si el contacto no lo tenía.
-		upd := map[string]interface{}{}
-		if strings.TrimSpace(contact.Address) == "" && strings.TrimSpace(dest.Address) != "" {
-			upd["address"] = strings.TrimSpace(dest.Address)
-		}
-		if strings.TrimSpace(contact.Ubigeo) == "" && strings.TrimSpace(dest.Ubigeo) != "" {
-			upd["ubigeo"] = strings.TrimSpace(dest.Ubigeo)
-		}
-		if len(upd) > 0 {
-			if s.db.Model(&contact).Updates(upd).Error == nil {
-				// Mantiene la dirección principal (tenant_contact_addresses) igual al espejo del contacto.
-				_ = database.SetContactPrimaryAddress(s.db, contact.ID, contact.Address, contact.Ubigeo, contact.Country)
-			}
-		}
+		// La dirección de la guía NO se escribe en el contacto: con varias direcciones por cliente, el punto de llegada de un
+		// traslado puntual no debe volverse la dirección del cliente. Queda congelada en la venta-guía (SaveSaleClientAddressText).
 		return &contact.ID, nil
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
