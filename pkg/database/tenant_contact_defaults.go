@@ -30,7 +30,8 @@ func NormalizeTenantContactAddressUbigeo(addr, ubigeo string) (string, string) {
 }
 
 // EnsureDefaultSaleContact garantiza el cliente genérico del POS (SUNAT doc_type 0, doc_number 99999999)
-// con dirección y ubigeo por defecto (Arequipa / 040101). Idempotente: crea la fila o corrige campos vacíos.
+// sin dirección ni ubigeo (ya no se fabrica un valor por defecto; ver NormalizeTenantContactAddressUbigeo).
+// Idempotente: crea la fila o corrige campos vacíos.
 func EnsureDefaultSaleContact(db *gorm.DB) error {
 	var c TenantContact
 	err := db.Where("doc_type = ? AND doc_number = ?", "0", "99999999").First(&c).Error

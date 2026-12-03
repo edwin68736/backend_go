@@ -16,17 +16,19 @@ const BulkImportMaxItems = 2000
 // BulkImportContactItem fila del Excel de clientes/proveedores.
 type BulkImportContactItem struct {
 	RowNumber    int    `json:"row_number"`
-	Type         string `json:"type"`       // customer | supplier | both
-	DocType      string `json:"doc_type"`   // 1 DNI, 6 RUC, 0 sin RUC, 4 CE, 7 pasaporte
+	Type         string `json:"type"`     // customer | supplier | both
+	DocType      string `json:"doc_type"` // 1 DNI, 6 RUC, 0 sin RUC, 4 CE, 7 pasaporte
 	DocNumber    string `json:"doc_number"`
 	BusinessName string `json:"business_name"`
 	TradeName    string `json:"trade_name"`
 	Address      string `json:"address"`
 	Ubigeo       string `json:"ubigeo"`
-	Phone        string `json:"phone"`
-	Email        string `json:"email"`
+	// Country: código ISO-2 del país de la dirección (opcional; vacío = conserva el actual).
+	Country       string `json:"country"`
+	Phone         string `json:"phone"`
+	Email         string `json:"email"`
 	ContactPerson string `json:"contact_person"`
-	Notes        string `json:"notes"`
+	Notes         string `json:"notes"`
 }
 
 type BulkImportContactFail struct {
@@ -162,6 +164,11 @@ func (s *ContactService) BulkImportContacts(items []BulkImportContactItem) (*Bul
 			fail("ubigeo debe tener 6 dígitos")
 			continue
 		}
+		country := strings.ToUpper(strings.TrimSpace(item.Country))
+		if country != "" && (len(country) != 2 || country[0] < 'A' || country[0] > 'Z' || country[1] < 'A' || country[1] > 'Z') {
+			fail("país debe ser un código de 2 letras (ej. PE, US)")
+			continue
+		}
 
 		var existing database.TenantContact
 		// Busca por documento + tipo_documento + rol que colisiona (no solo por doc_number): así
@@ -191,7 +198,7 @@ func (s *ContactService) BulkImportContacts(items []BulkImportContactItem) (*Bul
 					return err
 				}
 				// La importación trae UNA dirección: actualiza la principal del contacto y no toca las demás.
-				return database.SetContactPrimaryAddress(tx, existing.ID, item.Address, ubigeo, existing.Country)
+				return database.SetContactPrimaryAddress(tx, existing.ID, item.Address, ubigeo, countryOrKeep(country, existing.Country))
 			}); err != nil {
 				fail(err.Error())
 				continue
@@ -218,7 +225,7 @@ func (s *ContactService) BulkImportContacts(items []BulkImportContactItem) (*Bul
 			if err := tx.Create(&row).Error; err != nil {
 				return err
 			}
-			return database.SetContactPrimaryAddress(tx, row.ID, row.Address, row.Ubigeo, "")
+			return database.SetContactPrimaryAddress(tx, row.ID, row.Address, row.Ubigeo, country)
 		}); err != nil {
 			fail(err.Error())
 			continue
@@ -227,4 +234,12 @@ func (s *ContactService) BulkImportContacts(items []BulkImportContactItem) (*Bul
 	}
 
 	return result, nil
+}
+
+// countryOrKeep usa el país del Excel y, si la celda viene vacía, conserva el que ya tenía el contacto.
+func countryOrKeep(fromFile, current string) string {
+	if fromFile != "" {
+		return fromFile
+	}
+	return current
 }
