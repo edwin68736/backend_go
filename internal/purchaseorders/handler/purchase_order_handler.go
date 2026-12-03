@@ -159,7 +159,7 @@ func (h *PurchaseOrderHandler) GetAPI(c fiber.Ctx) error {
 	// Dirección del proveedor congelada al crear/editar la orden (el PDF usa esta, no la actual del contacto).
 	if po.ContactID != nil {
 		if row := database.LoadDocumentAddress(db(c), database.DocAddressPurchaseOrder, id, *po.ContactID); row != nil {
-			out["supplier_address"] = fiber.Map{"label": row.Label, "address": row.Address, "ubigeo": row.Ubigeo, "country": row.Country}
+			out["supplier_address"] = fiber.Map{"contact_address_id": row.ContactAddressID, "label": row.Label, "address": row.Address, "ubigeo": row.Ubigeo, "country": row.Country}
 		}
 	}
 	return c.JSON(out)
