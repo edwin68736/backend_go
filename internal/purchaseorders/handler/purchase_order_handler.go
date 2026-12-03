@@ -8,6 +8,7 @@ import (
 
 	posvc "tukifac/internal/purchaseorders/service"
 	"tukifac/pkg/branch"
+	"tukifac/pkg/database"
 	"tukifac/pkg/datespe"
 	"tukifac/pkg/tax"
 
@@ -53,6 +54,7 @@ func today() time.Time {
 type saveBody struct {
 	BranchID         uint              `json:"branch_id"`
 	ContactID        *uint             `json:"contact_id"`
+	ContactAddressID *uint             `json:"contact_address_id"`
 	SeriesID         uint              `json:"series_id"`
 	IssueDate        string            `json:"issue_date"`
 	ExpectedDate     string            `json:"expected_date"`
@@ -72,6 +74,7 @@ func (b saveBody) input(c fiber.Ctx, branchID uint) posvc.SaveInput {
 		BranchID:         branchID,
 		UserID:           userID(c),
 		ContactID:        b.ContactID,
+		ContactAddressID: b.ContactAddressID,
 		SeriesID:         b.SeriesID,
 		IssueDate:        issue,
 		ExpectedDate:     parseDate(b.ExpectedDate),
@@ -152,7 +155,14 @@ func (h *PurchaseOrderHandler) GetAPI(c fiber.Ctx) error {
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
 	}
-	return c.JSON(fiber.Map{"data": po, "items": items})
+	out := fiber.Map{"data": po, "items": items}
+	// Dirección del proveedor congelada al crear/editar la orden (el PDF usa esta, no la actual del contacto).
+	if po.ContactID != nil {
+		if row := database.LoadDocumentAddress(db(c), database.DocAddressPurchaseOrder, id, *po.ContactID); row != nil {
+			out["supplier_address"] = fiber.Map{"label": row.Label, "address": row.Address, "ubigeo": row.Ubigeo, "country": row.Country}
+		}
+	}
+	return c.JSON(out)
 }
 
 // POST /api/purchase-orders

@@ -56,6 +56,8 @@ type SaveInput struct {
 	BranchID         uint
 	UserID           uint
 	ContactID        *uint
+	// ContactAddressID: dirección del proveedor elegida para la orden (nil = la principal, o la que ya tenía si el proveedor no cambió).
+	ContactAddressID *uint
 	SeriesID         uint
 	IssueDate        time.Time
 	ExpectedDate     *time.Time
@@ -224,6 +226,9 @@ func (s *PurchaseOrderService) Create(in SaveInput) (*database.TenantPurchaseOrd
 		if err := tx.Create(po).Error; err != nil {
 			return err
 		}
+		if err := database.SaveDocumentAddress(tx, database.DocAddressPurchaseOrder, po.ID, *in.ContactID, in.ContactAddressID); err != nil {
+			return err
+		}
 		for i := range c.items {
 			c.items[i].PurchaseOrderID = po.ID
 		}
@@ -270,6 +275,14 @@ func (s *PurchaseOrderService) Update(id uint, in SaveInput) (*database.TenantPu
 		}
 		if err := tx.Model(&po).Updates(updates).Error; err != nil {
 			return err
+		}
+		// Dirección del proveedor: se vuelve a congelar solo si cambió el proveedor, se eligió otra o la orden aún no tenía.
+		sameSupplier := po.ContactID != nil && *po.ContactID == *in.ContactID
+		if !sameSupplier || in.ContactAddressID != nil ||
+			database.LoadDocumentAddress(tx, database.DocAddressPurchaseOrder, id, *in.ContactID) == nil {
+			if err := database.SaveDocumentAddress(tx, database.DocAddressPurchaseOrder, id, *in.ContactID, in.ContactAddressID); err != nil {
+				return err
+			}
 		}
 		if err := tx.Where("purchase_order_id = ?", id).Delete(&database.TenantPurchaseOrderItem{}).Error; err != nil {
 			return err

@@ -57,6 +57,8 @@ type PurchaseItemInput struct {
 type CreatePurchaseInput struct {
 	BranchID  uint
 	ContactID *uint
+	// ContactAddressID: dirección del proveedor elegida para la compra (nil = la principal). Se congela al crearla.
+	ContactAddressID *uint
 	UserID    uint
 	DocType   string
 	Series    string
@@ -344,6 +346,11 @@ func (s *PurchaseService) Create(input CreatePurchaseInput) (*database.TenantPur
 		}
 		if err := tx.Create(purchase).Error; err != nil {
 			return err
+		}
+		if input.ContactID != nil && *input.ContactID > 0 {
+			if err := database.SaveDocumentAddress(tx, database.DocAddressPurchase, purchase.ID, *input.ContactID, input.ContactAddressID); err != nil {
+				return err
+			}
 		}
 		// La clave se escribe dentro de la transacción: el índice único hace esperar y fallar a un intento simultáneo.
 		if input.IdempotencyKey != "" && IdempotencyReady(tx) {

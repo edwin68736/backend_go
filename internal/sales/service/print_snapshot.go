@@ -195,6 +195,10 @@ func BuildPurchaseSnapshot(db *gorm.DB, p *database.TenantPurchase) *PrintSnapsh
 		// Unscoped: un proveedor eliminado después sigue siendo el de esa compra.
 		if db.Unscoped().First(&contact, *p.ContactID).Error == nil {
 			addr, _ := database.NormalizeTenantContactAddressUbigeo(contact.Address, contact.Ubigeo)
+			// Dirección del proveedor elegida al registrar la compra (congelada); las anteriores a V204 usan la del contacto.
+			if row := database.LoadDocumentAddress(db, database.DocAddressPurchase, p.ID, contact.ID); row != nil {
+				addr = strings.TrimSpace(row.Address)
+			}
 			pd.Client = &PrintClient{
 				DocType:      contact.DocType,
 				DocNumber:    contact.DocNumber,

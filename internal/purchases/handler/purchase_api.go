@@ -254,6 +254,8 @@ func (h *PurchaseHandler) CreateAPI(c fiber.Ctx) error {
 	var body struct {
 		BranchID  uint   `json:"branch_id"`
 		ContactID *uint  `json:"contact_id"`
+		// ContactAddressID: dirección del proveedor elegida (omitido = la principal).
+		ContactAddressID *uint `json:"contact_address_id"`
 		DocType   string `json:"doc_type"`
 		Series    string `json:"series"`
 		Number    string `json:"number"`
@@ -299,6 +301,7 @@ func (h *PurchaseHandler) CreateAPI(c fiber.Ctx) error {
 	input := service.CreatePurchaseInput{
 		BranchID:         branchID,
 		ContactID:        body.ContactID,
+		ContactAddressID: body.ContactAddressID,
 		UserID:           userID(c),
 		DocType:          body.DocType,
 		Series:           body.Series,
