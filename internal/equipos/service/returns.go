@@ -38,6 +38,8 @@ type ReturnInput struct {
 	ReturnCost    float64           `json:"return_cost"`
 	Condition     string            `json:"condition"`
 	Notes         string            `json:"notes"`
+	// Persona que recoge el retorno (opcional; se puede registrar después con SetReturnPickup).
+	Pickup PickupPerson `json:"pickup"`
 }
 
 // ReturnUpdate cambios sobre un retorno existente.
@@ -99,6 +101,10 @@ func (s *Service) CreateReturn(in ReturnInput, userID uint) (*ReturnView, error)
 	}
 	if in.ReturnCost < 0 {
 		return nil, invalid("el costo del retorno no puede ser negativo")
+	}
+	pickup, err := in.Pickup.normalize()
+	if err != nil {
+		return nil, err
 	}
 	req, err := parseDateOnly(in.RequestedAt)
 	if err != nil {
@@ -199,6 +205,7 @@ func (s *Service) CreateReturn(in ReturnInput, userID uint) (*ReturnView, error)
 			ReturnNumber: max.N + 1, OrderID: &oid, ShipmentID: &sid, CustomerName: o.CustomerName, GuideNumber: guide,
 			RequestedAt: req, ItemsJSON: string(raw), ItemsText: itemsText(items), UnpaidBalance: unpaid, ReturnCost: in.ReturnCost,
 			Status: "solicitado", Condition: cond, ActionTaken: "retorno", Notes: strings.TrimSpace(in.Notes),
+			PickupName: pickup.Name, PickupDocType: pickup.DocType, PickupDoc: pickup.Doc, PickupPhone: pickup.Phone,
 		}
 		if err := tx.Create(&r).Error; err != nil {
 			return err

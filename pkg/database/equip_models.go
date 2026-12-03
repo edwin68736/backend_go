@@ -279,9 +279,14 @@ type EquipReturn struct {
 	ProviderOseID    string     `gorm:"size:20" json:"provider_ose_id"`
 	ProviderSyncedAt *time.Time `json:"provider_synced_at"`
 	ProviderSubID    uint       `json:"provider_subscription_id"`
-	ImportBatchID    *uint      `gorm:"index" json:"import_batch_id"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	// Persona que recoge el retorno (en la agencia o donde llegue). Todo opcional; se puede completar después del alta.
+	PickupName    string    `gorm:"size:200" json:"pickup_name"`
+	PickupDocType string    `gorm:"size:6" json:"pickup_doc_type"` // DNI | CE | PAS
+	PickupDoc     string    `gorm:"size:20" json:"pickup_doc"`
+	PickupPhone   string    `gorm:"size:20" json:"pickup_phone"`
+	ImportBatchID *uint     `gorm:"index" json:"import_batch_id"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 func (EquipReturn) TableName() string { return "equip_returns" }

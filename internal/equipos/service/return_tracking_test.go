@@ -180,3 +180,60 @@ func TestReturnBatchSync_includesOpenReturnsAndSkipsClosed(t *testing.T) {
 		t.Errorf("el lote avisa la llegada a destino: %+v", l.Items)
 	}
 }
+
+func TestReturnPickup_atCreationAndLater(t *testing.T) {
+	f := newFixture(t)
+	o := f.shipped(t, 2, 100)
+	r, err := f.s.CreateReturn(ReturnInput{OrderID: o.ID, Pickup: PickupPerson{Name: "  Ana   Pérez ", Doc: "12345678", Phone: "987 654 321"}}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.PickupName != "Ana Pérez" || r.PickupDocType != "DNI" || r.PickupDoc != "12345678" || r.PickupPhone != "987 654 321" {
+		t.Fatalf("persona al crear: %+v", r.EquipReturn)
+	}
+	// Corregir después: no toca estado ni montos.
+	v, err := f.s.SetReturnPickup(r.ID, PickupPerson{Name: "Luis Soto", DocType: "ce", Doc: "ab123456"})
+	if err != nil || v.PickupName != "Luis Soto" || v.PickupDocType != "CE" || v.PickupDoc != "AB123456" || v.PickupPhone != "" || v.Status != "solicitado" {
+		t.Fatalf("editar: %v %+v", err, v)
+	}
+	// Vacío = quitar.
+	if v, err = f.s.SetReturnPickup(r.ID, PickupPerson{}); err != nil || v.PickupName != "" || v.PickupDoc != "" || v.PickupDocType != "" {
+		t.Fatalf("quitar: %v %+v", err, v)
+	}
+}
+
+func TestReturnPickup_validation(t *testing.T) {
+	f := newFixture(t)
+	r := openReturn(t, f)
+	bad := []PickupPerson{
+		{Doc: "12345678"},                          // documento sin nombre
+		{Phone: "999888777"},                       // teléfono sin nombre
+		{Name: "A", Doc: "1234"},                   // DNI corto
+		{Name: "A", Doc: "1234567a"},               // DNI con letra
+		{Name: "A", DocType: "RUC", Doc: "123456"}, // tipo inválido
+		{Name: "A", Phone: "12"},                   // teléfono corto
+		{Name: "A", Phone: "abc123456"},            // teléfono con letras
+		{Name: strings.Repeat("x", 201)},           // nombre largo
+	}
+	for _, p := range bad {
+		if _, err := f.s.SetReturnPickup(r.ID, p); err == nil || !IsValidation(err) {
+			t.Errorf("debía rechazar %+v: %v", p, err)
+		}
+	}
+	// Solo nombre es válido.
+	if v, err := f.s.SetReturnPickup(r.ID, PickupPerson{Name: "Solo Nombre"}); err != nil || v.PickupName != "Solo Nombre" {
+		t.Fatalf("solo nombre: %v", err)
+	}
+	// Retorno anulado: no se modifica.
+	if _, err := f.s.CancelReturn(r.ID, "prueba", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SetReturnPickup(r.ID, PickupPerson{Name: "X"}); err == nil {
+		t.Error("un retorno anulado no se modifica")
+	}
+	// Alta con datos inválidos: no crea el retorno.
+	o := f.shipped(t, 1, 50)
+	if _, err := f.s.CreateReturn(ReturnInput{OrderID: o.ID, Pickup: PickupPerson{Doc: "12345678"}}, 1); err == nil {
+		t.Error("alta con documento sin nombre debe fallar")
+	}
+}

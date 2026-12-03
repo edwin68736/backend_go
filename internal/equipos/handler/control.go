@@ -120,6 +120,24 @@ func (h *Handler) SetReturnGuide(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": v, "warnings": warnings})
 }
 
+// SetReturnPickup PATCH /equipos/returns/:id/pickup {name, doc_type, doc, phone} — persona que recoge el retorno (vacío = quitarla).
+func (h *Handler) SetReturnPickup(c fiber.Ctx) error {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return nil
+	}
+	var in service.PickupPerson
+	if err := c.Bind().JSON(&in); err != nil {
+		return badBody(c)
+	}
+	v, err := svc().SetReturnPickup(id, in)
+	if err != nil {
+		return fail(c, err)
+	}
+	audit(c, "equip_return_pickup", "equip_return", id, in)
+	return c.JSON(fiber.Map{"data": v})
+}
+
 // RefreshReturnTracking POST /equipos/returns/:id/provider/refresh — «Actualizar desde Shalom».
 func (h *Handler) RefreshReturnTracking(c fiber.Ctx) error {
 	id, ok := idParam(c, "id")
