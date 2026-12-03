@@ -4,6 +4,7 @@ package committed
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -15,6 +16,16 @@ import (
 )
 
 const sessionOpen = "open"
+
+// ReservationWindow: una comanda solo reserva stock mientras sea reciente. Un pedido que nadie cobró ni anuló en medio día es un
+// pedido olvidado: seguir reservándolo dejaba sin vender productos que sí hay (empresas con pedidos abiertos de meses atrás).
+const ReservationWindow = 12 * time.Hour
+
+// reservationsOff: interruptor de emergencia del servidor. STOCK_RESERVATIONS=off deja de restar lo comandado (se compara solo con
+// el saldo real) en todas las empresas, sin migrar ni desplegar nada.
+func reservationsOff() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("STOCK_RESERVATIONS")), "off")
+}
 
 // Source implementa stockavailability.CommittedSource con las comandas de las sesiones abiertas.
 type Source struct{}
@@ -29,13 +40,14 @@ func ready(db *gorm.DB) bool {
 func live(db *gorm.DB, branchID uint) *gorm.DB {
 	return db.Table("tenant_comandas AS c").
 		Joins("JOIN tenant_table_sessions AS s ON s.id = c.session_id").
-		Where("s.status = ? AND s.branch_id = ? AND c.cancelled_at IS NULL AND c.billed_at IS NULL AND c.product_id IS NOT NULL",
-			sessionOpen, branchID)
+		Where("s.status = ? AND s.branch_id = ? AND c.cancelled_at IS NULL AND c.billed_at IS NULL AND c.product_id IS NOT NULL"+
+			" AND c.created_at >= ?",
+			sessionOpen, branchID, time.Now().Add(-ReservationWindow))
 }
 
 // Committed devuelve las comandas sin cobrar ni anular de las sesiones abiertas de la sucursal.
 func (Source) Committed(db *gorm.DB, branchID uint) ([]stockavailability.Committed, error) {
-	if !ready(db) {
+	if reservationsOff() || !ready(db) {
 		return nil, nil
 	}
 	var rows []struct {
@@ -97,7 +109,7 @@ func (Source) Committed(db *gorm.DB, branchID uint) ([]stockavailability.Committ
 
 // HasOpenOrders: si la sucursal tiene algo comprometido.
 func HasOpenOrders(db *gorm.DB, branchID uint) (bool, error) {
-	if !ready(db) {
+	if reservationsOff() || !ready(db) {
 		return false, nil
 	}
 	var ids []uint

@@ -4,8 +4,10 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	invsvc "tukifac/internal/inventory/service"
+	"tukifac/internal/stockavailability"
 	"tukifac/pkg/database"
 
 	"gorm.io/gorm"
@@ -151,5 +153,79 @@ func TestAvailability_comboValidaSusComponentes(t *testing.T) {
 	menu, _ = svc.MenuAvailability(1, []uint{comboID})
 	if menu[0].Sellable {
 		t.Fatalf("sin pollo no hay combo: %+v", menu[0])
+	}
+}
+
+// Un pedido olvidado no debe dejar sin vender lo que sí hay: solo reservan las comandas de las últimas 12 horas.
+func TestAvailability_soloReservanLasComandasRecientes(t *testing.T) {
+	db, table := setupComboOrderTestDB(t)
+	svc := New(db)
+	p := tracked(t, db, "CERV", "Cerveza", 3)
+	one, _ := svc.OpenTableExtended(openInput(table.ID))
+	two, _ := svc.OpenTableExtended(openInput(secondTable(t, db, table).ID))
+	if _, err := svc.AddOrder(one.ID, nil, 1, line(p, 3), ""); err != nil {
+		t.Fatal(err)
+	}
+	available := func() float64 {
+		menu, err := svc.MenuAvailability(1, []uint{p.ID})
+		if err != nil || len(menu) != 1 || menu[0].Available == nil {
+			t.Fatalf("carta: %+v %v", menu, err)
+		}
+		return *menu[0].Available
+	}
+	if got := available(); got != 0 {
+		t.Fatalf("comanda de hace un momento: debe reservar las 3, queda %v", got)
+	}
+	// Se olvidó: 13 horas sin cobrar ni anular.
+	db.Model(&database.TenantComanda{}).Where("session_id = ?", one.ID).Update("created_at", time.Now().Add(-13*time.Hour))
+	if got := available(); got != 3 {
+		t.Fatalf("comanda de 13 h: ya no reserva, queda %v", got)
+	}
+	if _, err := svc.AddOrder(two.ID, nil, 1, line(p, 3), ""); err != nil {
+		t.Fatalf("otra mesa puede pedir lo que solo retenía un pedido olvidado: %v", err)
+	}
+	// Una de 11 horas todavía reserva.
+	db.Model(&database.TenantComanda{}).Where("session_id = ?", one.ID).Update("created_at", time.Now().Add(-11*time.Hour))
+	db.Model(&database.TenantComanda{}).Where("session_id = ?", two.ID).Update("created_at", time.Now().Add(-13*time.Hour))
+	if got := available(); got != 0 {
+		t.Fatalf("comanda de 11 h: sigue reservando, queda %v", got)
+	}
+	// El cobro compara con el saldo real: lo ya pedido en la mesa se puede cobrar aunque la reserva haya vencido.
+	shortages, err := svc.CheckCart(1, two.ID, nil, true)
+	if err != nil || len(shortages) != 0 {
+		t.Fatalf("cobro: %+v %v", shortages, err)
+	}
+}
+
+func TestAvailability_interruptorApagaLasReservas(t *testing.T) {
+	db, table := setupComboOrderTestDB(t)
+	svc := New(db)
+	p := tracked(t, db, "CERV", "Cerveza", 3)
+	one, _ := svc.OpenTableExtended(openInput(table.ID))
+	if _, err := svc.AddOrder(one.ID, nil, 1, line(p, 3), ""); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("STOCK_RESERVATIONS", "off")
+	menu, err := svc.MenuAvailability(1, []uint{p.ID})
+	if err != nil || *menu[0].Available != 3 || menu[0].Committed != 0 {
+		t.Fatalf("con el interruptor apagado se ve el saldo real: %+v %v", menu, err)
+	}
+	t.Setenv("STOCK_RESERVATIONS", "")
+	if menu, _ = svc.MenuAvailability(1, []uint{p.ID}); *menu[0].Available != 0 {
+		t.Fatalf("encendido otra vez: %+v", menu)
+	}
+}
+
+func TestShortageMessage_nombraHasta5PedidosYDiceDondeAnular(t *testing.T) {
+	sh := stockavailability.Shortage{Name: "SOTTEOK", Required: 1, OnHand: 25, Committed: 47, Available: 0,
+		HeldBy: []string{"P-1", "P-2", "P-3", "P-4", "P-5", "P-6", "P-7"}}
+	msg := sh.Message()
+	for _, want := range []string{"pides 1", "disponible 0", "P-1, P-2, P-3, P-4, P-5 y 2 más", "anúlalas en Pedidos"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("el mensaje %q debe contener %q", msg, want)
+		}
+	}
+	if strings.Contains(msg, "P-6") {
+		t.Errorf("no debe nombrar más de 5: %q", msg)
 	}
 }

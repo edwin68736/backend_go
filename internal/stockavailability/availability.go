@@ -95,9 +95,19 @@ func (s Shortage) Message() string {
 	others := s.Committed - s.InSession
 	fmt.Fprintf(&b, ", disponible %s", formatQty(math.Max(s.OnHand-others, 0)))
 	if others > epsilon && len(s.HeldBy) > 0 {
-		fmt.Fprintf(&b, " (hay %s pedidas sin cobrar en %s)", formatQty(others), strings.Join(s.HeldBy, ", "))
+		fmt.Fprintf(&b, " (hay %s pedidas sin cobrar en %s; si ya no se van a cobrar, anúlalas en Pedidos)", formatQty(others), listHolders(s.HeldBy))
 	}
 	return b.String()
+}
+
+// maxHolders: cuántos pedidos se nombran en un mensaje; el resto se resume.
+const maxHolders = 5
+
+func listHolders(labels []string) string {
+	if len(labels) <= maxHolders {
+		return strings.Join(labels, ", ")
+	}
+	return fmt.Sprintf("%s y %d más", strings.Join(labels[:maxHolders], ", "), len(labels)-maxHolders)
 }
 
 // InsufficientError: todos los faltantes juntos.
