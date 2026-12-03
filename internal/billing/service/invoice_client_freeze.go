@@ -8,6 +8,34 @@ import (
 	"tukifac/pkg/facturador"
 )
 
+// saleSnapshotAddress devuelve la dirección del cliente congelada en la venta al registrarla (tenant_sale_client_addresses), que
+// es la que lleva el comprobante en su primer armado. ok=false si la venta no tiene fila (anterior a V203): se lee el contacto.
+//
+// Si el comprobante fue rechazado o es una reemisión (se corrige a propósito con datos actuales) y la dirección elegida sigue
+// existiendo, se toman sus valores vigentes; si se borró, vale la copia congelada.
+func (s *BillingService) saleSnapshotAddress(saleID, contactID uint) (dir, ubigeo string, ok bool) {
+	row := database.LoadSaleClientAddress(s.db, saleID, contactID)
+	if row == nil {
+		return "", "", false
+	}
+	dir, ubigeo = row.Address, row.Ubigeo
+	correcting := s.reissueMode
+	if !correcting {
+		var inv database.TenantInvoice
+		if s.db.Where("sale_id = ?", saleID).First(&inv).Error == nil {
+			correcting = strings.EqualFold(strings.TrimSpace(inv.SunatStatus), "rejected")
+		}
+	}
+	if correcting && row.ContactAddressID != nil {
+		var live database.TenantContactAddress
+		if s.db.First(&live, *row.ContactAddressID).Error == nil {
+			dir, ubigeo = live.Address, live.Ubigeo
+		}
+	}
+	dir, ubigeo = database.NormalizeTenantContactAddressUbigeo(dir, ubigeo)
+	return dir, ubigeo, true
+}
+
 // frozenClientAddress devuelve la dirección del cliente TAL COMO SE ENVIÓ en el intento anterior de este comprobante, para que un
 // reintento (reenvío manual, barrido de pendientes, cola, reconciliación) no la cambie si el cliente se editó o se borró entre
 // medias. ok=true significa «hay un envío previo de este mismo cliente»: la dirección devuelta (nil incluido: se había enviado

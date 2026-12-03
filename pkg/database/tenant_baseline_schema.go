@@ -19,6 +19,7 @@ func ApplyBaselineSchema(db *gorm.DB) error {
 		&TenantContact{},
 		&TenantContactPerson{},
 		&TenantContactAddress{},
+		&TenantSaleClientAddress{},
 		&TenantCategory{},
 		&TenantBrand{},
 		&TenantUnit{},

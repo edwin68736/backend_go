@@ -45,6 +45,7 @@ func (s *RestaurantPOSCheckoutService) checkoutDirect(
 	return salesvc.NewSaleService(s.rs.db).Create(salesvc.CreateSaleInput{
 		BranchID:            in.BranchID,
 		ContactID:           in.ContactID,
+		ContactAddressID:    in.ContactAddressID,
 		UserID:              in.UserID,
 		CashSessionID:       in.CashSessionID,
 		SeriesID:            in.SeriesID,

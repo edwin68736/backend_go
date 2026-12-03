@@ -12,11 +12,11 @@ import (
 
 	cashbanksvc "tukifac/internal/cashbank/service"
 	invsvc "tukifac/internal/inventory/service"
-	"tukifac/internal/restaurant/staff"
 	recipesvc "tukifac/internal/recipes/service"
 	"tukifac/internal/restaurant/committed"
-	"tukifac/internal/stockavailability"
+	"tukifac/internal/restaurant/staff"
 	salesvc "tukifac/internal/sales/service"
+	"tukifac/internal/stockavailability"
 	"tukifac/pkg/database"
 	"tukifac/pkg/docseries"
 	"tukifac/pkg/gormutil"
@@ -1096,23 +1096,25 @@ func (s *RestaurantService) kitchenSessionMetaMap(sessionIDs []uint) map[uint]Ki
 // ============================= COBRO Y CIERRE =============================
 
 type BillInput struct {
-	SessionID       uint
-	UserID          uint
-	EmployeeType    string // staff restaurante: bloquea efectivo a waiter
-	SeriesID        uint
-	DocType         string
-	IssueDate       time.Time
-	Currency        string
-	ContactID       *uint
-	Payments        []PaymentInput
-	CashSessionID   *uint
-	CloseSession    bool    // si es false, genera la venta pero no cierra la mesa (cliente puede seguir consumiendo)
-	DiscountAmount  float64 // descuento global en moneda sobre base imponible (subtotal)
-	DiscountMode    string  // "percent" | "amount" (opcional; recalcula descuento en servidor)
-	DiscountValue   float64 // valor del descuento (% o monto según DiscountMode)
+	SessionID    uint
+	UserID       uint
+	EmployeeType string // staff restaurante: bloquea efectivo a waiter
+	SeriesID     uint
+	DocType      string
+	IssueDate    time.Time
+	Currency     string
+	ContactID    *uint
+	// ContactAddressID: dirección del cliente elegida para el comprobante (nil = la principal).
+	ContactAddressID *uint
+	Payments         []PaymentInput
+	CashSessionID    *uint
+	CloseSession     bool    // si es false, genera la venta pero no cierra la mesa (cliente puede seguir consumiendo)
+	DiscountAmount   float64 // descuento global en moneda sobre base imponible (subtotal)
+	DiscountMode     string  // "percent" | "amount" (opcional; recalcula descuento en servidor)
+	DiscountValue    float64 // valor del descuento (% o monto según DiscountMode)
 	// ApplyServiceCharge cobra el recargo al consumo de la empresa (% de la configuración, calculado en servidor).
 	ApplyServiceCharge bool
-	CentralTenantID uint    // tenant SaaS (cupo documentos electrónicos)
+	CentralTenantID    uint // tenant SaaS (cupo documentos electrónicos)
 	// ComandaIDs: dividir cuenta — factura solo estas comandas (deben estar pendientes de cobro
 	// en la sesión) en vez de todo lo pendiente. Vacío = comportamiento clásico (todo lo
 	// pendiente, respeta CloseSession tal cual llega). No vacío: CloseSession se recalcula en
@@ -1541,6 +1543,12 @@ func (s *RestaurantService) BillTable(input BillInput, taxCfg tax.Config) (*data
 
 		if err := tx.Create(sale).Error; err != nil {
 			return err
+		}
+		// Dirección del cliente congelada en la venta (elegida o la principal), igual que en SaleService.Create.
+		if sale.ContactID != nil && *sale.ContactID > 0 {
+			if err := database.SaveSaleClientAddress(tx, sale.ID, *sale.ContactID, input.ContactAddressID); err != nil {
+				return err
+			}
 		}
 		for i := range saleItems {
 			saleItems[i].SaleID = sale.ID

@@ -25,6 +25,7 @@ type POSCheckoutInput struct {
 	Guests            int
 	Notes             string
 	ContactID         *uint
+	ContactAddressID  *uint // dirección del cliente elegida para el comprobante (nil = la principal)
 	CustomerName      string
 	CustomerPhone     string
 	DeliveryDriverID  *uint
@@ -152,6 +153,7 @@ func (s *RestaurantPOSCheckoutService) Checkout(in POSCheckoutInput, taxCfg tax.
 		IssueDate:          in.IssueDate,
 		Currency:           in.Currency,
 		ContactID:          in.ContactID,
+		ContactAddressID:   in.ContactAddressID,
 		Payments:           in.Payments,
 		CashSessionID:      in.CashSessionID,
 		CloseSession:       true,

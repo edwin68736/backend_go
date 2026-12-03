@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"tukifac/config"
+	billingsvc "tukifac/internal/billing/service"
 	"tukifac/internal/restaurant/service"
 	"tukifac/internal/restaurant/staff"
-	billingsvc "tukifac/internal/billing/service"
 	"tukifac/internal/sales/branchguard"
 	salesvc "tukifac/internal/sales/service"
 	"tukifac/pkg/branch"
@@ -28,8 +28,8 @@ type RestaurantHandler struct{}
 
 func New() *RestaurantHandler { return &RestaurantHandler{} }
 
-func db(c fiber.Ctx) *gorm.DB  { v, _ := c.Locals("tenantDB").(*gorm.DB); return v }
-func uid(c fiber.Ctx) uint      { v, _ := c.Locals("user_id").(uint); return v }
+func db(c fiber.Ctx) *gorm.DB { v, _ := c.Locals("tenantDB").(*gorm.DB); return v }
+func uid(c fiber.Ctx) uint    { v, _ := c.Locals("user_id").(uint); return v }
 func activeBranch(c fiber.Ctx) (uint, error) {
 	id := branch.ActiveBranchID(c)
 	if id == 0 {
@@ -575,18 +575,19 @@ func (h *RestaurantHandler) BillSession(c fiber.Ctx) error {
 		return gerr
 	}
 	var body struct {
-		SeriesID       uint                   `json:"series_id"`
-		DocType        string                 `json:"doc_type"`
-		Currency       string                 `json:"currency"`
-		ContactID      *uint                  `json:"contact_id"`
-		CashSessionID  *uint                  `json:"cash_session_id"`
-		IssueDate      string                 `json:"issue_date"`
-		CloseSession   *bool                  `json:"close_session"` // true = cerrar mesa tras cobrar; false = solo generar venta, mesa sigue abierta
-		Payments       []service.PaymentInput `json:"payments"`
-		DiscountAmount float64                `json:"discount_amount"`
-		DiscountMode   string                 `json:"discount_mode"`
-		DiscountValue  float64                `json:"discount_value"`
-		ApplyServiceCharge bool                `json:"apply_service_charge"`
+		SeriesID           uint                   `json:"series_id"`
+		DocType            string                 `json:"doc_type"`
+		Currency           string                 `json:"currency"`
+		ContactID          *uint                  `json:"contact_id"`
+		ContactAddressID   *uint                  `json:"contact_address_id"`
+		CashSessionID      *uint                  `json:"cash_session_id"`
+		IssueDate          string                 `json:"issue_date"`
+		CloseSession       *bool                  `json:"close_session"` // true = cerrar mesa tras cobrar; false = solo generar venta, mesa sigue abierta
+		Payments           []service.PaymentInput `json:"payments"`
+		DiscountAmount     float64                `json:"discount_amount"`
+		DiscountMode       string                 `json:"discount_mode"`
+		DiscountValue      float64                `json:"discount_value"`
+		ApplyServiceCharge bool                   `json:"apply_service_charge"`
 		// ComandaIDs: dividir cuenta — factura solo estas comandas (deben estar pendientes en la
 		// sesión). Vacío = cobra todo lo pendiente (comportamiento clásico).
 		ComandaIDs []uint `json:"comanda_ids"`
@@ -627,25 +628,26 @@ func (h *RestaurantHandler) BillSession(c fiber.Ctx) error {
 		centralTenantID = tenant.ID
 	}
 	sale, err := service.New(dbc).BillTable(service.BillInput{
-		SessionID:       sessionID,
-		UserID:          uid(c),
-		EmployeeType:    et,
-		SeriesID:        body.SeriesID,
-		DocType:         body.DocType,
-		IssueDate:       issueDate,
-		Currency:        "PEN", // Tukichef solo opera en soles
-		ContactID:       body.ContactID,
-		Payments:        body.Payments,
-		CashSessionID:   body.CashSessionID,
-		CloseSession:    closeSession,
-		DiscountAmount:  body.DiscountAmount,
-		DiscountMode:    body.DiscountMode,
-		DiscountValue:   body.DiscountValue,
+		SessionID:          sessionID,
+		UserID:             uid(c),
+		EmployeeType:       et,
+		SeriesID:           body.SeriesID,
+		DocType:            body.DocType,
+		IssueDate:          issueDate,
+		Currency:           "PEN", // Tukichef solo opera en soles
+		ContactID:          body.ContactID,
+		ContactAddressID:   body.ContactAddressID,
+		Payments:           body.Payments,
+		CashSessionID:      body.CashSessionID,
+		CloseSession:       closeSession,
+		DiscountAmount:     body.DiscountAmount,
+		DiscountMode:       body.DiscountMode,
+		DiscountValue:      body.DiscountValue,
 		ApplyServiceCharge: body.ApplyServiceCharge,
-		CentralTenantID: centralTenantID,
-		ComandaIDs:      body.ComandaIDs,
-		ComandaSplits:   body.ComandaSplits,
-		IdempotencyKey:  body.IdempotencyKey,
+		CentralTenantID:    centralTenantID,
+		ComandaIDs:         body.ComandaIDs,
+		ComandaSplits:      body.ComandaSplits,
+		IdempotencyKey:     body.IdempotencyKey,
 	}, taxCfg)
 	return respondRestaurantSale(c, dbc, sale, err, body.Payments)
 }
@@ -687,29 +689,30 @@ func (h *RestaurantHandler) POSCheckout(c fiber.Ctx) error {
 		return c.Status(403).JSON(fiber.Map{"error": "POS fast checkout deshabilitado", "code": "POS_FAST_CHECKOUT_DISABLED"})
 	}
 	var body struct {
-		SessionID      *uint                  `json:"session_id"`
-		OrderType      string                 `json:"order_type"`
-		Guests         int                    `json:"guests"`
-		Notes          string                 `json:"notes"`
-		ContactID         *uint                  `json:"contact_id"`
-		CustomerName      string                 `json:"customer_name"`
-		CustomerPhone     string                 `json:"customer_phone"`
-		DeliveryDriverID  *uint                  `json:"delivery_driver_id"`
-		DeliveryAddress   string                 `json:"delivery_address"`
-		DeliveryReference string                 `json:"delivery_reference"`
-		EstimatedMinutes  int                    `json:"estimated_minutes"`
-		StaffID           *uint                  `json:"staff_id"`
-		Items             []service.NewOrderItem `json:"items"`
-		SeriesID       uint                   `json:"series_id"`
-		DocType        string                 `json:"doc_type"`
-		Currency       string                 `json:"currency"`
-		IssueDate      string                 `json:"issue_date"`
-		CashSessionID  *uint                  `json:"cash_session_id"`
-		DiscountMode   string                 `json:"discount_mode"`
-		DiscountValue  float64                `json:"discount_value"`
-		DiscountAmount float64                `json:"discount_amount"`
-		ApplyServiceCharge bool                `json:"apply_service_charge"`
-		Payments       []service.PaymentInput `json:"payments"`
+		SessionID          *uint                  `json:"session_id"`
+		OrderType          string                 `json:"order_type"`
+		Guests             int                    `json:"guests"`
+		Notes              string                 `json:"notes"`
+		ContactID          *uint                  `json:"contact_id"`
+		ContactAddressID   *uint                  `json:"contact_address_id"`
+		CustomerName       string                 `json:"customer_name"`
+		CustomerPhone      string                 `json:"customer_phone"`
+		DeliveryDriverID   *uint                  `json:"delivery_driver_id"`
+		DeliveryAddress    string                 `json:"delivery_address"`
+		DeliveryReference  string                 `json:"delivery_reference"`
+		EstimatedMinutes   int                    `json:"estimated_minutes"`
+		StaffID            *uint                  `json:"staff_id"`
+		Items              []service.NewOrderItem `json:"items"`
+		SeriesID           uint                   `json:"series_id"`
+		DocType            string                 `json:"doc_type"`
+		Currency           string                 `json:"currency"`
+		IssueDate          string                 `json:"issue_date"`
+		CashSessionID      *uint                  `json:"cash_session_id"`
+		DiscountMode       string                 `json:"discount_mode"`
+		DiscountValue      float64                `json:"discount_value"`
+		DiscountAmount     float64                `json:"discount_amount"`
+		ApplyServiceCharge bool                   `json:"apply_service_charge"`
+		Payments           []service.PaymentInput `json:"payments"`
 		// IdempotencyKey: UUID por intento de cobro; el reintento devuelve la venta ya creada.
 		IdempotencyKey string `json:"idempotency_key"`
 	}
@@ -754,34 +757,35 @@ func (h *RestaurantHandler) POSCheckout(c fiber.Ctx) error {
 	staffID := resolveSessionStaffID(c, body.StaffID)
 
 	sale, err := service.NewRestaurantPOSCheckoutService(dbc).Checkout(service.POSCheckoutInput{
-		SessionID:       body.SessionID,
-		BranchID:        bid,
-		UserID:          uid(c),
-		EmployeeType:    et,
-		StaffID:         staffID,
-		OrderType:       body.OrderType,
-		Guests:          body.Guests,
-		Notes:           body.Notes,
-		ContactID:         body.ContactID,
-		CustomerName:      body.CustomerName,
-		CustomerPhone:     body.CustomerPhone,
-		DeliveryDriverID:  body.DeliveryDriverID,
-		DeliveryAddress:   body.DeliveryAddress,
-		DeliveryReference: body.DeliveryReference,
-		EstimatedMinutes:  body.EstimatedMinutes,
-		Items:             body.Items,
-		SeriesID:        body.SeriesID,
-		DocType:         body.DocType,
-		Currency:        "PEN", // Tukichef solo opera en soles
-		IssueDate:       issueDate,
-		CashSessionID:   body.CashSessionID,
-		DiscountMode:    body.DiscountMode,
-		DiscountValue:   body.DiscountValue,
-		DiscountAmount:  body.DiscountAmount,
+		SessionID:          body.SessionID,
+		BranchID:           bid,
+		UserID:             uid(c),
+		EmployeeType:       et,
+		StaffID:            staffID,
+		OrderType:          body.OrderType,
+		Guests:             body.Guests,
+		Notes:              body.Notes,
+		ContactID:          body.ContactID,
+		ContactAddressID:   body.ContactAddressID,
+		CustomerName:       body.CustomerName,
+		CustomerPhone:      body.CustomerPhone,
+		DeliveryDriverID:   body.DeliveryDriverID,
+		DeliveryAddress:    body.DeliveryAddress,
+		DeliveryReference:  body.DeliveryReference,
+		EstimatedMinutes:   body.EstimatedMinutes,
+		Items:              body.Items,
+		SeriesID:           body.SeriesID,
+		DocType:            body.DocType,
+		Currency:           "PEN", // Tukichef solo opera en soles
+		IssueDate:          issueDate,
+		CashSessionID:      body.CashSessionID,
+		DiscountMode:       body.DiscountMode,
+		DiscountValue:      body.DiscountValue,
+		DiscountAmount:     body.DiscountAmount,
 		ApplyServiceCharge: body.ApplyServiceCharge,
-		Payments:        body.Payments,
-		CentralTenantID: centralTenantID,
-		IdempotencyKey:  body.IdempotencyKey,
+		Payments:           body.Payments,
+		CentralTenantID:    centralTenantID,
+		IdempotencyKey:     body.IdempotencyKey,
 	}, taxCfg)
 	return respondRestaurantSale(c, dbc, sale, err, body.Payments)
 }

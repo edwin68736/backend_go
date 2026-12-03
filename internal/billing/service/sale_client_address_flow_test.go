@@ -1,0 +1,183 @@
+package service
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	rsvc "tukifac/internal/restaurant/service"
+	salesvc "tukifac/internal/sales/service"
+	"tukifac/pkg/database"
+	"tukifac/pkg/tax"
+)
+
+// quickWithAddress: venta rápida del POS (Checkout → BillTable) eligiendo la dirección del cliente.
+func (f *recipeFlow) quickWithAddress(addressID *uint) (*database.TenantSale, error) {
+	contact := f.contact
+	return rsvc.NewRestaurantPOSCheckoutService(f.db).Checkout(rsvc.POSCheckoutInput{
+		BranchID: 1, UserID: 1, OrderType: rsvc.OrderTypeQuickSale, Items: []rsvc.NewOrderItem{item(f.burger, 1)},
+		SeriesID: f.boletaSeries, DocType: "BOLETA", ContactID: &contact, ContactAddressID: addressID,
+		Payments: cashPay(), IssueDate: time.Now(),
+	}, tax.LoadFromDB(f.db))
+}
+
+// Regla F3 (flujo real: POS → venta → emisión): el cliente tiene dos direcciones; la elegida al vender —no la principal— es la que
+// recibe el facturador y la que queda en payload_json; editar o borrar esa dirección (o cambiar la principal) después no altera
+// el reenvío; una API vieja (sin contact_address_id) sigue tomando la principal; un id ajeno se rechaza.
+func TestSaleClientAddress_ElegidaSeCongelaEnLaVentaYEnElComprobante(t *testing.T) {
+	f := newRecipeFlow(t)
+	var cfg database.TenantCompanyConfig
+	must(t, f.db.First(&cfg).Error)
+	c := database.TenantContact{Type: "customer", DocType: "RUC", DocNumber: "20100070970", BusinessName: "CLIENTE SAC", Active: true}
+	must(t, f.db.Create(&c).Error)
+	must(t, database.SetContactPrimaryAddress(f.db, c.ID, "Av. Principal 1", "150101", ""))
+	second := database.TenantContactAddress{ContactID: c.ID, Label: "Almacén", Address: "Jr. Almacén 2", Ubigeo: "150101"}
+	must(t, f.db.Create(&second).Error)
+	f.contact = c.ID
+
+	// Id de otro cliente: se rechaza y no se crea venta.
+	other := database.TenantContact{Type: "customer", DocType: "RUC", DocNumber: "20131312955", BusinessName: "OTRO", Active: true}
+	must(t, f.db.Create(&other).Error)
+	must(t, database.SetContactPrimaryAddress(f.db, other.ID, "Jr. Ajena 9", "150101", ""))
+	var foreign database.TenantContactAddress
+	must(t, f.db.Where("contact_id = ?", other.ID).First(&foreign).Error)
+	if _, err := f.quickWithAddress(&foreign.ID); err == nil {
+		t.Fatal("una dirección de otro cliente debía rechazarse")
+	}
+
+	// Venta con la dirección SECUNDARIA elegida.
+	sale, err := f.quickWithAddress(&second.ID)
+	must(t, err)
+	row := database.LoadSaleClientAddress(f.db, sale.ID, c.ID)
+	if row == nil || row.Address != "Jr. Almacén 2" || row.ContactAddressID == nil || *row.ContactAddressID != second.ID {
+		t.Fatalf("dirección congelada de la venta: %+v", row)
+	}
+	n := len(f.sent)
+	_, err = f.billing.emitInvoiceDocument(sale.ID, &cfg)
+	must(t, err)
+	if got := addrLine(clientOf(t, f.sent[n])); got != "Jr. Almacén 2|150101" {
+		t.Fatalf("documento enviado: dirección %q (debía ser la elegida)", got)
+	}
+	var inv database.TenantInvoice
+	must(t, f.db.Where("sale_id = ?", sale.ID).First(&inv).Error)
+	var stored struct{ Client map[string]any }
+	must(t, json.Unmarshal([]byte(inv.PayloadJSON), &stored))
+	if got := addrLine(stored.Client); got != "Jr. Almacén 2|150101" {
+		t.Fatalf("payload_json guardado: dirección %q", got)
+	}
+
+	// Venta 2 con la elegida, pero ANTES de emitir se edita y luego se borra la dirección: el primer armado usa la copia congelada.
+	sale2, err := f.quickWithAddress(&second.ID)
+	must(t, err)
+	must(t, f.db.Model(&database.TenantContactAddress{}).Where("id = ?", second.ID).Update("address", "Jr. Cambiada 77").Error)
+	must(t, f.db.Delete(&database.TenantContactAddress{}, second.ID).Error)
+	m := len(f.sent)
+	_, err = f.billing.emitInvoiceDocument(sale2.ID, &cfg)
+	must(t, err)
+	if got := addrLine(clientOf(t, f.sent[m])); got != "Jr. Almacén 2|150101" {
+		t.Fatalf("emisión tras editar/borrar la dirección: %q (debía ser la congelada)", got)
+	}
+
+	// Venta 3 sin contact_address_id (API/app vieja): toma la principal vigente.
+	sale3, err := f.quickWithAddress(nil)
+	must(t, err)
+	k := len(f.sent)
+	_, err = f.billing.emitInvoiceDocument(sale3.ID, &cfg)
+	must(t, err)
+	if got := addrLine(clientOf(t, f.sent[k])); got != "Av. Principal 1|150101" {
+		t.Fatalf("sin dirección elegida: %q (debía ser la principal)", got)
+	}
+}
+
+// Comprobante rechazado: se corrige a propósito con los datos vigentes de la dirección elegida; si esa dirección se borró, vale la
+// copia congelada. Y la dirección del PDF sale de la venta, no del contacto.
+func TestSaleClientAddress_RechazoTomaVigenteYBorradaConservaCopia(t *testing.T) {
+	f := newRecipeFlow(t)
+	var cfg database.TenantCompanyConfig
+	must(t, f.db.First(&cfg).Error)
+	c := database.TenantContact{Type: "customer", DocType: "RUC", DocNumber: "20100070970", BusinessName: "CLIENTE SAC", Active: true}
+	must(t, f.db.Create(&c).Error)
+	must(t, database.SetContactPrimaryAddress(f.db, c.ID, "Av. Principal 1", "150101", ""))
+	second := database.TenantContactAddress{ContactID: c.ID, Label: "Almacén", Address: "Jr. Almacén 2", Ubigeo: "150101"}
+	must(t, f.db.Create(&second).Error)
+	f.contact = c.ID
+	sale, err := f.quickWithAddress(&second.ID)
+	must(t, err)
+	n := len(f.sent)
+	_, err = f.billing.emitInvoiceDocument(sale.ID, &cfg)
+	must(t, err)
+
+	must(t, f.db.Model(&database.TenantInvoice{}).Where("sale_id = ?", sale.ID).Update("sunat_status", "rejected").Error)
+	must(t, f.db.Model(&database.TenantContactAddress{}).Where("id = ?", second.ID).Update("address", "Jr. Corregida 3").Error)
+	_, err = f.billing.emitInvoiceDocument(sale.ID, &cfg)
+	must(t, err)
+	if got := addrLine(clientOf(t, f.sent[n+1])); got != "Jr. Corregida 3|150101" {
+		t.Fatalf("tras rechazo: %q (debía ser la vigente de la dirección elegida)", got)
+	}
+
+	must(t, f.db.Delete(&database.TenantContactAddress{}, second.ID).Error)
+	_, err = f.billing.emitInvoiceDocument(sale.ID, &cfg)
+	must(t, err)
+	if got := addrLine(clientOf(t, f.sent[n+2])); got != "Jr. Almacén 2|150101" {
+		t.Fatalf("rechazo con dirección borrada: %q (debía ser la copia congelada)", got)
+	}
+}
+
+// Nota de venta → comprobante: la factura/boleta lleva la dirección que se eligió al vender la nota aunque después se haya
+// editado o borrado; con otro cliente usa la principal de ese cliente; y se puede elegir otra al convertir.
+func TestSaleClientAddress_ConversionDeNotaDeVentaHeredaLaElegida(t *testing.T) {
+	f := newRecipeFlow(t)
+	var cfg database.TenantCompanyConfig
+	must(t, f.db.First(&cfg).Error)
+	c := database.TenantContact{Type: "customer", DocType: "RUC", DocNumber: "20100070970", BusinessName: "CLIENTE SAC", Active: true}
+	must(t, f.db.Create(&c).Error)
+	must(t, database.SetContactPrimaryAddress(f.db, c.ID, "Av. Principal 1", "150101", ""))
+	second := database.TenantContactAddress{ContactID: c.ID, Label: "Almacén", Address: "Jr. Almacén 2", Ubigeo: "150101"}
+	must(t, f.db.Create(&second).Error)
+	third := database.TenantContactAddress{ContactID: c.ID, Label: "Oficina", Address: "Av. Oficina 3", Ubigeo: "150101"}
+	must(t, f.db.Create(&third).Error)
+	f.contact = c.ID
+	contact := c.ID
+	mkNV := func(addr *uint) *database.TenantSale {
+		nv, err := rsvc.NewRestaurantPOSCheckoutService(f.db).Checkout(rsvc.POSCheckoutInput{
+			BranchID: 1, UserID: 1, OrderType: rsvc.OrderTypeQuickSale, Items: []rsvc.NewOrderItem{item(f.burger, 1)},
+			SeriesID: f.nvSeries, DocType: "NOTA_VENTA", ContactID: &contact, ContactAddressID: addr,
+			Payments: cashPay(), IssueDate: time.Now(),
+		}, tax.LoadFromDB(f.db))
+		must(t, err)
+		return nv
+	}
+	convert := func(nv *database.TenantSale, addr *uint) *database.TenantSale {
+		b, err := salesvc.NewSaleService(f.db).IssueElectronicFromNotaWithAddress(nv.ID, f.boletaSeries, 1, "", 0, nil, addr)
+		must(t, err)
+		return b
+	}
+	emitted := func(b *database.TenantSale) string {
+		n := len(f.sent)
+		_, err := f.billing.emitInvoiceDocument(b.ID, &cfg)
+		must(t, err)
+		return addrLine(clientOf(t, f.sent[n]))
+	}
+
+	// 1) Hereda la de la nota, aunque se edite la dirección entre la nota y la conversión.
+	nv := mkNV(&second.ID)
+	must(t, f.db.Model(&database.TenantContactAddress{}).Where("id = ?", second.ID).Update("address", "Jr. Editada 9").Error)
+	if got := emitted(convert(nv, nil)); got != "Jr. Almacén 2|150101" {
+		t.Fatalf("conversión heredando: %q (debía ser la de la nota)", got)
+	}
+	// 2) Al convertir se elige OTRA: manda la elegida.
+	nv2 := mkNV(&second.ID)
+	if got := emitted(convert(nv2, &third.ID)); got != "Av. Oficina 3|150101" {
+		t.Fatalf("conversión con otra elegida: %q", got)
+	}
+	// 3) Dirección ajena al convertir: error y la nota sigue sin convertirse.
+	nv3 := mkNV(nil)
+	foreign := database.TenantContact{Type: "customer", DocType: "RUC", DocNumber: "20131312955", BusinessName: "OTRO", Active: true}
+	must(t, f.db.Create(&foreign).Error)
+	must(t, database.SetContactPrimaryAddress(f.db, foreign.ID, "Jr. Ajena 9", "150101", ""))
+	var fa database.TenantContactAddress
+	must(t, f.db.Where("contact_id = ?", foreign.ID).First(&fa).Error)
+	if _, err := salesvc.NewSaleService(f.db).IssueElectronicFromNotaWithAddress(nv3.ID, f.boletaSeries, 1, "", 0, nil, &fa.ID); err == nil {
+		t.Fatal("una dirección de otro cliente debía rechazarse al convertir")
+	}
+}

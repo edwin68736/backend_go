@@ -236,6 +236,10 @@ func (s *BillingService) emitInvoiceDocument(saleID uint, companyCfg *database.T
 		clientDir = strings.TrimSpace(contact.Address)
 		clientUbigeo = strings.TrimSpace(contact.Ubigeo)
 		clientDir, clientUbigeo = database.NormalizeTenantContactAddressUbigeo(clientDir, clientUbigeo)
+		// La dirección elegida al vender (congelada en la venta) manda sobre la actual del contacto.
+		if d, u, ok := s.saleSnapshotAddress(saleID, contact.ID); ok {
+			clientDir, clientUbigeo = d, u
+		}
 		switch strings.ToUpper(contact.DocType) {
 		case "DNI", "1":
 			clientTipoDoc = "1"

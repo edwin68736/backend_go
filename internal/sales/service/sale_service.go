@@ -175,6 +175,11 @@ type PaymentInput struct {
 type CreateSaleInput struct {
 	BranchID             uint
 	ContactID            *uint
+	// ContactAddressID: cuál de las direcciones del cliente lleva esta venta (nil = la principal). Se congela al crear la venta
+	// (database.TenantSaleClientAddress). Debe ser del cliente de la venta.
+	ContactAddressID *uint
+	// CopyClientAddressFromSaleID: venta de la que se hereda la dirección congelada (nota de venta → comprobante), si el cliente es el mismo.
+	CopyClientAddressFromSaleID uint
 	UserID               uint
 	CashSessionID        *uint
 	SeriesID             uint
@@ -498,6 +503,15 @@ func (s *SaleService) Create(input CreateSaleInput) (*database.TenantSale, error
 		var c database.TenantContact
 		if s.db.First(&c, *input.ContactID).Error == nil {
 			contact = &c
+		}
+	}
+	// Dirección elegida: se valida antes de tocar nada (un id ajeno o ya eliminado no debe llegar a un comprobante).
+	if input.ContactAddressID != nil && *input.ContactAddressID > 0 {
+		if contact == nil {
+			return nil, database.ErrSaleAddressInvalid
+		}
+		if _, err := database.ResolveContactAddressForSale(s.db, contact.ID, input.ContactAddressID); err != nil {
+			return nil, err
 		}
 	}
 	if salecurrency.IsDetraccion(opCode) && contact != nil && contact.EsAgenteDePercepcion {
@@ -836,6 +850,9 @@ func (s *SaleService) Create(input CreateSaleInput) (*database.TenantSale, error
 		}
 
 		if err := tx.Create(sale).Error; err != nil {
+			return err
+		}
+		if err := saveSaleClientAddress(tx, sale, &input); err != nil {
 			return err
 		}
 		if err := s.persistCreditInstallmentsTx(tx, sale.ID, creditInstallmentRows); err != nil {
@@ -2681,6 +2698,13 @@ func inferPriceIncludesIgvFromSaleItem(db *gorm.DB, it database.TenantSaleItem, 
 // IssueElectronicFromNota crea el registro de factura/boleta (01/03) para SUNAT copiando líneas y pagos de la NV (00).
 // No es una “segunda venta” en contabilidad de inventario: IssuedFromNotaSaleID fuerza omitir stock, seriales y caja/bancos.
 func (s *SaleService) IssueElectronicFromNota(notaSaleID uint, targetSeriesID uint, userID uint, issueYMD string, centralTenantID uint, overrideContactID *uint) (*database.TenantSale, error) {
+	return s.IssueElectronicFromNotaWithAddress(notaSaleID, targetSeriesID, userID, issueYMD, centralTenantID, overrideContactID, nil)
+}
+
+// IssueElectronicFromNotaWithAddress igual que IssueElectronicFromNota, eligiendo además la dirección del cliente que lleva el
+// comprobante. Sin dirección elegida y con el mismo cliente de la nota, hereda la dirección que se congeló al vender la nota;
+// con otro cliente, usa su principal.
+func (s *SaleService) IssueElectronicFromNotaWithAddress(notaSaleID uint, targetSeriesID uint, userID uint, issueYMD string, centralTenantID uint, overrideContactID *uint, overrideAddressID *uint) (*database.TenantSale, error) {
 	var nota database.TenantSale
 	if err := s.db.First(&nota, notaSaleID).Error; err != nil {
 		return nil, errors.New("nota de venta no encontrada")
@@ -2828,9 +2852,16 @@ func (s *SaleService) IssueElectronicFromNota(notaSaleID uint, targetSeriesID ui
 		due := creditPlan.LastDue
 		dueDate = &due
 	}
+	sameContact := nota.ContactID != nil && contactID != nil && *nota.ContactID == *contactID
+	var copyFrom uint
+	if sameContact {
+		copyFrom = notaSaleID
+	}
 	issued, err := s.Create(CreateSaleInput{
 		BranchID:                nota.BranchID,
 		ContactID:               contactID,
+		ContactAddressID:        overrideAddressID,
+		CopyClientAddressFromSaleID: copyFrom,
 		UserID:                  userID,
 		CashSessionID:           nil,
 		SeriesID:                targetSeriesID,

@@ -138,6 +138,7 @@ func (h *SaleHandler) CreateAPI(c fiber.Ctx) error {
 	var body struct {
 		BranchID             uint                             `json:"branch_id"`
 		ContactID            *uint                            `json:"contact_id"`
+		ContactAddressID     *uint                            `json:"contact_address_id"` // dirección del cliente elegida (omitido = la principal)
 		CashSessionID        *uint                            `json:"cash_session_id"`
 		SeriesID             uint                             `json:"series_id"`
 		DocType              string                           `json:"doc_type"`
@@ -219,6 +220,7 @@ func (h *SaleHandler) CreateAPI(c fiber.Ctx) error {
 	createInput := service.CreateSaleInput{
 		BranchID:              branchID,
 		ContactID:             body.ContactID,
+		ContactAddressID:      body.ContactAddressID,
 		UserID:                userID(c),
 		CashSessionID:         body.CashSessionID,
 		SeriesID:              body.SeriesID,
@@ -734,6 +736,8 @@ func (h *SaleHandler) IssueElectronicFromNotaAPI(c fiber.Ctx) error {
 		SeriesID  uint   `json:"series_id"`
 		IssueDate string `json:"issue_date"`
 		ContactID *uint  `json:"contact_id"`
+		// ContactAddressID: dirección del cliente que lleva el comprobante (omitido = la de la nota de venta o la principal).
+		ContactAddressID *uint `json:"contact_address_id"`
 	}
 	if err := c.Bind().Body(&body); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Datos inválidos"})
@@ -749,7 +753,7 @@ func (h *SaleHandler) IssueElectronicFromNotaAPI(c fiber.Ctx) error {
 	if tenant, ok := c.Locals("tenant").(*database.Tenant); ok && tenant != nil {
 		centralTenantID = tenant.ID
 	}
-	sale, err := svc.IssueElectronicFromNota(uint(id), body.SeriesID, userID(c), body.IssueDate, centralTenantID, body.ContactID)
+	sale, err := svc.IssueElectronicFromNotaWithAddress(uint(id), body.SeriesID, userID(c), body.IssueDate, centralTenantID, body.ContactID, body.ContactAddressID)
 	if err != nil {
 		return saleCreateErrorResponse(c, err)
 	}

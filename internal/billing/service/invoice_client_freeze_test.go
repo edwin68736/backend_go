@@ -38,6 +38,7 @@ func TestFrozenClientAddress_ReenvioNoCambiaConEdicionNiBorradoDelContacto(t *te
 	c := database.TenantContact{Type: "customer", DocType: "RUC", DocNumber: "20100070970", BusinessName: "CLIENTE SAC",
 		Address: "Av. Original 100", Ubigeo: "150101", Active: true}
 	must(t, f.db.Create(&c).Error)
+	must(t, database.SetContactPrimaryAddress(f.db, c.ID, c.Address, c.Ubigeo, ""))
 	f.contact = c.ID
 
 	sale := f.quick(f.boletaSeries, item(f.burger, 1))
@@ -57,7 +58,7 @@ func TestFrozenClientAddress_ReenvioNoCambiaConEdicionNiBorradoDelContacto(t *te
 	}
 
 	// 1) Se edita la dirección del cliente (y se le deja un ubigeo que ni existe en el catálogo).
-	must(t, f.db.Model(&database.TenantContact{}).Where("id = ?", c.ID).Updates(map[string]any{"address": "Av. Nueva 999", "ubigeo": "999999"}).Error)
+	must(t, database.SetContactPrimaryAddress(f.db, c.ID, "Av. Nueva 999", "999999", ""))
 	_, err = f.billing.emitInvoiceDocument(sale.ID, &cfg)
 	must(t, err)
 	if got := addrLine(clientOf(t, f.sent[n+1])); got != "Av. Original 100|150101" {
@@ -75,7 +76,8 @@ func TestFrozenClientAddress_ReenvioNoCambiaConEdicionNiBorradoDelContacto(t *te
 	}
 
 	// 3) Una venta NUEVA al mismo cliente (restaurado) sí toma la dirección actual.
-	must(t, f.db.Unscoped().Model(&database.TenantContact{}).Where("id = ?", c.ID).Updates(map[string]any{"deleted_at": nil, "ubigeo": "150101"}).Error)
+	must(t, f.db.Unscoped().Model(&database.TenantContact{}).Where("id = ?", c.ID).Update("deleted_at", nil).Error)
+	must(t, database.SetContactPrimaryAddress(f.db, c.ID, "Av. Nueva 999", "150101", ""))
 	sale2 := f.quick(f.boletaSeries, item(f.burger, 1))
 	m := len(f.sent)
 	_, err = f.billing.emitInvoiceDocument(sale2.ID, &cfg)
@@ -94,12 +96,13 @@ func TestFrozenClientAddress_NoCongelaEnRechazoNiConOtroCliente(t *testing.T) {
 	c := database.TenantContact{Type: "customer", DocType: "RUC", DocNumber: "20100070970", BusinessName: "CLIENTE SAC",
 		Address: "Av. Original 100", Ubigeo: "150101", Active: true}
 	must(t, f.db.Create(&c).Error)
+	must(t, database.SetContactPrimaryAddress(f.db, c.ID, c.Address, c.Ubigeo, ""))
 	f.contact = c.ID
 	sale := f.quick(f.boletaSeries, item(f.burger, 1))
 	n := len(f.sent)
 	_, err := f.billing.emitInvoiceDocument(sale.ID, &cfg)
 	must(t, err)
-	must(t, f.db.Model(&database.TenantContact{}).Where("id = ?", c.ID).Update("address", "Av. Corregida 5").Error)
+	must(t, database.SetContactPrimaryAddress(f.db, c.ID, "Av. Corregida 5", "150101", ""))
 
 	// Rechazado: se arma de nuevo con el contacto vivo.
 	must(t, f.db.Model(&database.TenantInvoice{}).Where("sale_id = ?", sale.ID).Update("sunat_status", "rejected").Error)
@@ -111,7 +114,7 @@ func TestFrozenClientAddress_NoCongelaEnRechazoNiConOtroCliente(t *testing.T) {
 
 	// reissueMode: toma los datos actuales aunque el estado no sea rechazado.
 	must(t, f.db.Model(&database.TenantInvoice{}).Where("sale_id = ?", sale.ID).Update("sunat_status", "error").Error)
-	must(t, f.db.Model(&database.TenantContact{}).Where("id = ?", c.ID).Update("address", "Av. Reissue 7").Error)
+	must(t, database.SetContactPrimaryAddress(f.db, c.ID, "Av. Reissue 7", "150101", ""))
 	f.billing.reissueMode = true
 	_, err = f.billing.emitInvoiceDocument(sale.ID, &cfg)
 	f.billing.reissueMode = false
@@ -124,6 +127,7 @@ func TestFrozenClientAddress_NoCongelaEnRechazoNiConOtroCliente(t *testing.T) {
 	other := database.TenantContact{Type: "customer", DocType: "RUC", DocNumber: "20131312955", BusinessName: "OTRO SAC",
 		Address: "Jr. Otro 1", Ubigeo: "150101", Active: true}
 	must(t, f.db.Create(&other).Error)
+	must(t, database.SetContactPrimaryAddress(f.db, other.ID, other.Address, other.Ubigeo, ""))
 	must(t, f.db.Model(&database.TenantSale{}).Where("id = ?", sale.ID).Update("contact_id", other.ID).Error)
 	_, err = f.billing.emitInvoiceDocument(sale.ID, &cfg)
 	must(t, err)

@@ -400,6 +400,10 @@ func BuildPrintData(db *gorm.DB, sale *database.TenantSale, items []database.Ten
 		// Unscoped: un contacto eliminado después de emitir sigue siendo el cliente de ese comprobante.
 		if db.Unscoped().First(&contact, *sale.ContactID).Error == nil {
 			addr, _ := database.NormalizeTenantContactAddressUbigeo(contact.Address, contact.Ubigeo)
+			// Dirección elegida al vender, congelada en la venta (V203); las ventas anteriores usan la del contacto.
+			if row := database.LoadSaleClientAddress(db, sale.ID, contact.ID); row != nil {
+				addr = strings.TrimSpace(row.Address)
+			}
 			pd.Client = &PrintClient{
 				DocType:      contact.DocType,
 				DocNumber:    contact.DocNumber,
