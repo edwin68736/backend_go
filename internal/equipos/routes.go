@@ -65,6 +65,7 @@ func RegisterRoutes(saAPI fiber.Router) {
 	saAPI.Get("/equipos/requirements", p("equipos.stock_view"), h.ListRequirements)
 	saAPI.Get("/equipos/requirements/:id", p("equipos.stock_view"), h.GetRequirement)
 	saAPI.Post("/equipos/requirements", p("equipos.stock_transfer"), h.CreateRequirement)
+	saAPI.Put("/equipos/requirements/:id", p("equipos.stock_transfer"), h.UpdateRequirement)
 	saAPI.Post("/equipos/requirements/:id/cancel", p("equipos.stock_transfer_cancel"), h.CancelRequirement)
 
 	saAPI.Get("/equipos/transfers", p("equipos.stock_view"), h.ListTransfers)

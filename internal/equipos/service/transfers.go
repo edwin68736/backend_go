@@ -9,6 +9,7 @@ import (
 	"tukifac/pkg/database"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ── Entradas ───────────────────────────────────────────────────────────────
@@ -181,6 +182,37 @@ func (s *Service) requirementView(db *gorm.DB, r database.EquipRequirement) (*Re
 	return v, nil
 }
 
+// validateRequirementTx valida almacenes y productos de un requerimiento (alta y edición comparten las mismas reglas).
+// Devuelve el almacén solicitante resuelto: from=0 usa fallbackFrom (el Almacén 1 en el alta).
+func validateRequirementTx(tx *gorm.DB, from, supplying, fallbackFrom uint, items []TransferItemInput) (uint, error) {
+	if from == 0 {
+		from = fallbackFrom
+	}
+	if _, err := activeWarehouseTx(tx, from, "solicitante"); err != nil {
+		return 0, err
+	}
+	if _, err := activeWarehouseTx(tx, supplying, "que abastece"); err != nil {
+		return 0, err
+	}
+	if from == supplying {
+		return 0, invalid("el almacén que pide y el que abastece deben ser distintos")
+	}
+	ids := make([]uint, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.ProductID)
+	}
+	prods, err := productInfo(tx, ids)
+	if err != nil {
+		return 0, err
+	}
+	for _, it := range items {
+		if p, ok := prods[it.ProductID]; !ok || !p.Active {
+			return 0, invalid("un producto del requerimiento no existe o está inactivo")
+		}
+	}
+	return from, nil
+}
+
 func (s *Service) CreateRequirement(in RequirementInput, userID uint) (*RequirementView, error) {
 	items, err := mergeItems(in.Items)
 	if err != nil {
@@ -196,31 +228,9 @@ func (s *Service) CreateRequirement(in RequirementInput, userID uint) (*Requirem
 		if err != nil {
 			return err
 		}
-		from := in.RequestingWarehouseID
-		if from == 0 {
-			from = def
-		}
-		if _, err := activeWarehouseTx(tx, from, "solicitante"); err != nil {
-			return err
-		}
-		if _, err := activeWarehouseTx(tx, in.SupplyingWarehouseID, "que abastece"); err != nil {
-			return err
-		}
-		if from == in.SupplyingWarehouseID {
-			return invalid("el almacén que pide y el que abastece deben ser distintos")
-		}
-		ids := make([]uint, 0, len(items))
-		for _, it := range items {
-			ids = append(ids, it.ProductID)
-		}
-		prods, err := productInfo(tx, ids)
+		from, err := validateRequirementTx(tx, in.RequestingWarehouseID, in.SupplyingWarehouseID, def, items)
 		if err != nil {
 			return err
-		}
-		for _, it := range items {
-			if p, ok := prods[it.ProductID]; !ok || !p.Active {
-				return invalid("un producto del requerimiento no existe o está inactivo")
-			}
 		}
 		r := database.EquipRequirement{
 			Number: nextNumber(tx, &database.EquipRequirement{}), RequestingWarehouseID: from, SupplyingWarehouseID: in.SupplyingWarehouseID,
@@ -239,6 +249,63 @@ func (s *Service) CreateRequirement(in RequirementInput, userID uint) (*Requirem
 			}
 		}
 		id = r.ID
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetRequirement(id)
+}
+
+// UpdateRequirement edita un requerimiento mientras siga «pendiente» (sin transferencias que lo atiendan). Una vez
+// atendido (parcial o total) o anulado ya no se edita. El número y el creador se conservan.
+func (s *Service) UpdateRequirement(id uint, in RequirementInput) (*RequirementView, error) {
+	items, err := mergeItems(in.Items)
+	if err != nil {
+		return nil, err
+	}
+	at, err := docDate(in.Date)
+	if err != nil {
+		return nil, err
+	}
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		var r database.EquipRequirement
+		// Bloquea la fila: una transferencia concurrente que atienda el requerimiento espera a esta edición (o al revés).
+		if found, err := findOne(tx.Clauses(clause.Locking{Strength: "UPDATE"}), &r, "id = ?", id); err != nil {
+			return err
+		} else if !found {
+			return invalid("requerimiento no encontrado")
+		}
+		switch r.Status {
+		case "pendiente":
+		case "anulado":
+			return invalid("el requerimiento está anulado: ya no se puede editar")
+		default:
+			return invalid("el requerimiento ya fue atendido (%s): ya no se puede editar", r.Status)
+		}
+		var n int64
+		if err := tx.Model(&database.EquipTransfer{}).Where("requirement_id = ? AND status = ?", r.ID, "registrada").Count(&n).Error; err != nil {
+			return err
+		}
+		if n > 0 {
+			return invalid("el requerimiento ya tiene transferencias: ya no se puede editar")
+		}
+		from, err := validateRequirementTx(tx, in.RequestingWarehouseID, in.SupplyingWarehouseID, r.RequestingWarehouseID, items)
+		if err != nil {
+			return err
+		}
+		r.RequestingWarehouseID, r.SupplyingWarehouseID, r.RequestedAt, r.Notes = from, in.SupplyingWarehouseID, at, strings.TrimSpace(in.Notes)
+		if err := tx.Save(&r).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("requirement_id = ?", r.ID).Delete(&database.EquipRequirementItem{}).Error; err != nil {
+			return err
+		}
+		for _, it := range items {
+			if err := tx.Create(&database.EquipRequirementItem{RequirementID: r.ID, ProductID: it.ProductID, Quantity: it.Quantity}).Error; err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -402,7 +469,7 @@ func (s *Service) CreateTransfer(in TransferInput, userID uint) (*TransferView, 
 		var reqItems map[uint]*database.EquipRequirementItem
 		if in.RequirementID != nil {
 			var r database.EquipRequirement
-			if found, err := findOne(tx, &r, "id = ?", *in.RequirementID); err != nil {
+			if found, err := findOne(tx.Clauses(clause.Locking{Strength: "UPDATE"}), &r, "id = ?", *in.RequirementID); err != nil {
 				return err
 			} else if !found {
 				return invalid("requerimiento no encontrado")

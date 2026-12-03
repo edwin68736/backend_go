@@ -92,6 +92,24 @@ func (h *Handler) CreateRequirement(c fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"data": v})
 }
 
+// UpdateRequirement PUT /equipos/requirements/:id — solo mientras el requerimiento siga pendiente (se valida en el servicio).
+func (h *Handler) UpdateRequirement(c fiber.Ctx) error {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return nil
+	}
+	var in service.RequirementInput
+	if err := c.Bind().JSON(&in); err != nil {
+		return badBody(c)
+	}
+	v, err := svc().UpdateRequirement(id, in)
+	if err != nil {
+		return fail(c, err)
+	}
+	audit(c, "equip_requirement_updated", "equip_requirement", id, in)
+	return c.JSON(fiber.Map{"data": v})
+}
+
 // CancelRequirement POST /equipos/requirements/:id/cancel {reason} — pide el PIN de seguridad.
 func (h *Handler) CancelRequirement(c fiber.Ctx) error {
 	id, ok := idParam(c, "id")

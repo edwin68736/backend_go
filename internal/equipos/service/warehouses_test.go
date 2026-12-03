@@ -253,3 +253,69 @@ func TestWarehouses_ensureIsIdempotent(t *testing.T) {
 		t.Fatalf("la siembra repetida no duplica almacenes: %v %v", len(ws), err)
 	}
 }
+
+func TestRequirement_updateOnlyWhilePending(t *testing.T) {
+	f := newFixture(t)
+	main, depot := f.warehouses(t)
+	if _, err := f.s.AddMovement(MovementInput{ProductID: f.printer.ID, MovementType: "ingreso", Quantity: 20, Note: "importación", WarehouseID: &depot}, 1); err != nil {
+		t.Fatal(err)
+	}
+	req, err := f.s.CreateRequirement(RequirementInput{SupplyingWarehouseID: depot, Notes: "inicial", Items: []TransferItemInput{{ProductID: f.printer.ID, Quantity: 8}}}, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Pendiente: se edita (cantidad, nota, fecha); conserva número, estado y creador.
+	up, err := f.s.UpdateRequirement(req.ID, RequirementInput{SupplyingWarehouseID: depot, Date: "2026-11-20", Notes: " corregido ", Items: []TransferItemInput{{ProductID: f.printer.ID, Quantity: 3}, {ProductID: f.printer.ID, Quantity: 2}}})
+	if err != nil {
+		t.Fatalf("editar pendiente: %v", err)
+	}
+	if up.Number != req.Number || up.Status != "pendiente" || up.Notes != "corregido" || up.RequestingWarehouseID != main || up.CreatedBy == nil || *up.CreatedBy != 7 {
+		t.Fatalf("tras editar: %+v", up.EquipRequirement)
+	}
+	if len(up.Items) != 1 || up.Items[0].Quantity != 5 || up.RequestedAt.Format("2006-01-02") != "2026-11-20" {
+		t.Fatalf("líneas/fecha tras editar: %+v %v", up.Items, up.RequestedAt)
+	}
+
+	// Mismas validaciones que el alta.
+	if _, err := f.s.UpdateRequirement(req.ID, RequirementInput{SupplyingWarehouseID: depot}); err == nil {
+		t.Error("sin productos debe fallar")
+	}
+	if _, err := f.s.UpdateRequirement(req.ID, RequirementInput{SupplyingWarehouseID: main, Items: []TransferItemInput{{ProductID: f.printer.ID, Quantity: 1}}}); err == nil {
+		t.Error("origen y destino iguales debe fallar")
+	}
+	if _, err := f.s.UpdateRequirement(9999, RequirementInput{SupplyingWarehouseID: depot, Items: []TransferItemInput{{ProductID: f.printer.ID, Quantity: 1}}}); err == nil {
+		t.Error("requerimiento inexistente debe fallar")
+	}
+	if v, _ := f.s.GetRequirement(req.ID); v.Items[0].Quantity != 5 {
+		t.Fatalf("una edición rechazada no debe cambiar nada: %+v", v.Items)
+	}
+
+	// Atendido parcial: ya no es editable (el servidor lo rechaza).
+	if _, err := f.s.CreateTransfer(TransferInput{RequirementID: &req.ID, Items: []TransferItemInput{{ProductID: f.printer.ID, Quantity: 2}}}, 1); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.s.UpdateRequirement(req.ID, RequirementInput{SupplyingWarehouseID: depot, Items: []TransferItemInput{{ProductID: f.printer.ID, Quantity: 9}}})
+	if err == nil || !IsValidation(err) || !strings.Contains(err.Error(), "ya no se puede editar") {
+		t.Fatalf("parcial no editable: %v", err)
+	}
+	// Atendido total.
+	if _, err := f.s.CreateTransfer(TransferInput{RequirementID: &req.ID, Items: []TransferItemInput{{ProductID: f.printer.ID, Quantity: 3}}}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.UpdateRequirement(req.ID, RequirementInput{SupplyingWarehouseID: depot, Items: []TransferItemInput{{ProductID: f.printer.ID, Quantity: 9}}}); err == nil {
+		t.Error("atendido no editable")
+	}
+	if v, _ := f.s.GetRequirement(req.ID); v.Items[0].Quantity != 5 {
+		t.Fatalf("el atendido no debe cambiar: %+v", v.Items)
+	}
+
+	// Anulado: no editable.
+	r2, _ := f.s.CreateRequirement(RequirementInput{SupplyingWarehouseID: depot, Items: []TransferItemInput{{ProductID: f.printer.ID, Quantity: 1}}}, 1)
+	if _, err := f.s.CancelRequirement(r2.ID, "ya no"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.UpdateRequirement(r2.ID, RequirementInput{SupplyingWarehouseID: depot, Items: []TransferItemInput{{ProductID: f.printer.ID, Quantity: 4}}}); err == nil || !strings.Contains(err.Error(), "anulado") {
+		t.Fatalf("anulado no editable: %v", err)
+	}
+}
