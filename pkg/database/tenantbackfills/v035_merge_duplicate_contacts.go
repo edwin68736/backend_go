@@ -105,6 +105,7 @@ func (b V035MergeDuplicateContacts) Run(db *gorm.DB) error {
 		}
 	}
 
+	hasAddresses := db.Migrator().HasTable("tenant_contact_addresses")
 	now := time.Now()
 	return db.Transaction(func(tx *gorm.DB) error {
 		for _, d := range dups {
@@ -114,6 +115,11 @@ func (b V035MergeDuplicateContacts) Run(db *gorm.DB) error {
 					Update("contact_id", d.ActiveID).Error; err != nil {
 					return fmt.Errorf("reasignar contact_id en %s (duplicado %d -> activo %d): %w",
 						table, d.DuplicateID, d.ActiveID, err)
+				}
+			}
+			if hasAddresses {
+				if err := v035MoveAddresses(tx, d.DuplicateID, d.ActiveID); err != nil {
+					return fmt.Errorf("mover direcciones (duplicado %d -> activo %d): %w", d.DuplicateID, d.ActiveID, err)
 				}
 			}
 			// Soft delete manual (mismo efecto que gorm.DeletedAt): evita importar el struct acá
@@ -126,4 +132,52 @@ func (b V035MergeDuplicateContacts) Run(db *gorm.DB) error {
 		}
 		return nil
 	})
+}
+
+// v035MoveAddresses pasa las direcciones activas del duplicado al contacto que queda, como NO principales y solo las que el
+// contacto no tenga ya (misma dirección y ubigeo), sin pasar del tope de 20. La principal del contacto que queda no cambia.
+// (Se hace en Go, no con un UPDATE con subconsulta sobre la misma tabla, que MySQL rechaza.)
+func v035MoveAddresses(tx *gorm.DB, duplicateID, activeID uint) error {
+	type addrRow struct {
+		ID      uint
+		Address string
+		Ubigeo  string
+	}
+	var theirs, mine []addrRow
+	if err := tx.Table("tenant_contact_addresses").Select("id, address, ubigeo").
+		Where("contact_id = ? AND deleted_at IS NULL", duplicateID).Order("id ASC").Scan(&theirs).Error; err != nil {
+		return err
+	}
+	if err := tx.Table("tenant_contact_addresses").Select("id, address, ubigeo").
+		Where("contact_id = ? AND deleted_at IS NULL", activeID).Scan(&mine).Error; err != nil {
+		return err
+	}
+	have := make(map[string]bool, len(mine))
+	for _, m := range mine {
+		have[m.Address+"|"+m.Ubigeo] = true
+	}
+	for _, t := range theirs {
+		if have[t.Address+"|"+t.Ubigeo] || len(mine) >= 20 {
+			continue
+		}
+		upd := map[string]interface{}{"contact_id": activeID, "is_primary": false, "primary_flag": nil}
+		if len(mine) == 0 {
+			// El contacto que queda no tenía direcciones: la primera que llega es su principal y su espejo la refleja.
+			upd["is_primary"], upd["primary_flag"] = true, 1
+			var full struct{ Address, Ubigeo, Country string }
+			if err := tx.Table("tenant_contact_addresses").Select("address, ubigeo, country").Where("id = ?", t.ID).Scan(&full).Error; err != nil {
+				return err
+			}
+			if err := tx.Table("tenant_contacts").Where("id = ?", activeID).
+				Updates(map[string]interface{}{"address": full.Address, "ubigeo": full.Ubigeo, "country": full.Country}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Table("tenant_contact_addresses").Where("id = ?", t.ID).Updates(upd).Error; err != nil {
+			return err
+		}
+		have[t.Address+"|"+t.Ubigeo] = true
+		mine = append(mine, t)
+	}
+	return nil
 }

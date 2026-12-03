@@ -143,6 +143,9 @@ func seedDefaultWalkInContact(tx *gorm.DB, in TenantSeedInput) (uint, error) {
 	if err := tx.Create(&def).Error; err != nil {
 		return 0, fmt.Errorf("cliente POS por defecto: %w", err)
 	}
+	if err := SetContactPrimaryAddress(tx, def.ID, def.Address, def.Ubigeo, ""); err != nil {
+		return 0, fmt.Errorf("dirección del cliente POS por defecto: %w", err)
+	}
 	return def.ID, nil
 }
 

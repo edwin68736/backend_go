@@ -173,6 +173,7 @@ var TenantMigrations = []TenantMigration{
 	V199RecipeConsumption{},
 	V200RecipeReportIndexes{},
 	V201CompanyShowTermsOnTicket{},
+	V202ContactAddresses{},
 }
 
 // ByVersion mapa versión → migración.

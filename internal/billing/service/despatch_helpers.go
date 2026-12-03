@@ -303,7 +303,10 @@ func (s *BillingService) resolveOrCreateDespatchContact(dest DespatchDestinatari
 			upd["ubigeo"] = strings.TrimSpace(dest.Ubigeo)
 		}
 		if len(upd) > 0 {
-			_ = s.db.Model(&contact).Updates(upd).Error
+			if s.db.Model(&contact).Updates(upd).Error == nil {
+				// Mantiene la dirección principal (tenant_contact_addresses) igual al espejo del contacto.
+				_ = database.SetContactPrimaryAddress(s.db, contact.ID, contact.Address, contact.Ubigeo, contact.Country)
+			}
 		}
 		return &contact.ID, nil
 	}
@@ -327,6 +330,7 @@ func (s *BillingService) resolveOrCreateDespatchContact(dest DespatchDestinatari
 	if err := s.db.Create(&contact).Error; err != nil {
 		return nil, err
 	}
+	_ = database.SetContactPrimaryAddress(s.db, contact.ID, contact.Address, contact.Ubigeo, contact.Country)
 	return &contact.ID, nil
 }
 

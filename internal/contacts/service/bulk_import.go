@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"tukifac/pkg/database"
+
+	"gorm.io/gorm"
 )
 
 // BulkImportMaxItems tope por solicitud, para no bloquear la BD con un archivo enorme.
@@ -184,7 +186,13 @@ func (s *ContactService) BulkImportContacts(items []BulkImportContactItem) (*Bul
 				"contact_person": strings.TrimSpace(item.ContactPerson),
 				"notes":          strings.TrimSpace(item.Notes),
 			}
-			if err := s.db.Model(&existing).Updates(updates).Error; err != nil {
+			if err := s.db.Transaction(func(tx *gorm.DB) error {
+				if err := tx.Model(&existing).Updates(updates).Error; err != nil {
+					return err
+				}
+				// La importación trae UNA dirección: actualiza la principal del contacto y no toca las demás.
+				return database.SetContactPrimaryAddress(tx, existing.ID, item.Address, ubigeo, existing.Country)
+			}); err != nil {
 				fail(err.Error())
 				continue
 			}
@@ -206,7 +214,12 @@ func (s *ContactService) BulkImportContacts(items []BulkImportContactItem) (*Bul
 			Notes:         strings.TrimSpace(item.Notes),
 			Active:        true,
 		}
-		if err := s.db.Create(&row).Error; err != nil {
+		if err := s.db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Create(&row).Error; err != nil {
+				return err
+			}
+			return database.SetContactPrimaryAddress(tx, row.ID, row.Address, row.Ubigeo, "")
+		}); err != nil {
 			fail(err.Error())
 			continue
 		}

@@ -90,6 +90,10 @@ func (s *ContactService) GetByID(id uint) (*database.TenantContact, error) {
 	err := s.db.Preload("ContactPersons", func(db *gorm.DB) *gorm.DB {
 		return db.Order("id ASC")
 	}).First(&c, id).Error
+	if err == nil {
+		// Direcciones: filas activas, la principal primero (o la principal virtual de un contacto sin filas; ver ListAddresses).
+		c.Addresses, err = listContactAddresses(s.db, c.ID)
+	}
 	return &c, err
 }
 
@@ -110,6 +114,10 @@ type ContactInput struct {
 	Ubigeo                          string
 	// Country: país ISO alfa-2 de un cliente extranjero; vacío o PE = Perú.
 	Country                         string
+	// Addresses: lista COMPLETA de direcciones del contacto (la principal es la marcada, o la primera). nil = el cliente no la manda
+	// (apps y pantallas antiguas): Address/Ubigeo/Country actualizan solo la dirección principal y las demás no se tocan. Una lista
+	// vacía no nil quita todas las direcciones. Con la lista, Address/Ubigeo/Country se ignoran: el espejo sale de la principal.
+	Addresses                       []AddressInput
 	Phone                           string
 	Email                           string
 	PhotoURL                        string
@@ -282,6 +290,9 @@ func (s *ContactService) Create(input ContactInput) (*database.TenantContact, er
 		if err := tx.Create(contact).Error; err != nil {
 			return err
 		}
+		if err := s.saveContactAddresses(tx, contact.ID, input); err != nil {
+			return err
+		}
 		return s.replaceContactPersons(tx, contact.ID, input.ContactPersons)
 	})
 	if err != nil {
@@ -336,8 +347,25 @@ func (s *ContactService) Update(id uint, input ContactInput) error {
 		if err := tx.Model(&database.TenantContact{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 			return err
 		}
+		if input.Addresses != nil {
+			if err := lockContact(tx, id); err != nil {
+				return err
+			}
+		}
+		if err := s.saveContactAddresses(tx, id, input); err != nil {
+			return err
+		}
 		return s.replaceContactPersons(tx, id, input.ContactPersons)
 	})
+}
+
+// saveContactAddresses aplica las direcciones del alta/edición: la lista completa si vino, o la dirección única de los escritores
+// antiguos (solo la principal).
+func (s *ContactService) saveContactAddresses(tx *gorm.DB, contactID uint, input ContactInput) error {
+	if input.Addresses != nil {
+		return syncContactAddresses(tx, contactID, input.Addresses)
+	}
+	return database.SetContactPrimaryAddress(tx, contactID, input.Address, input.Ubigeo, NormalizeCountry(input.Country))
 }
 
 func (s *ContactService) UpdatePhotoURL(id uint, photoURL string) error {
@@ -438,6 +466,7 @@ func (s *ContactService) EnsureDefaultClient() (*database.TenantContact, error) 
 		if strings.TrimSpace(c.Address) == "" || strings.TrimSpace(c.Ubigeo) == "" {
 			s.db.Model(&c).Updates(map[string]interface{}{"address": addr, "ubigeo": ubi})
 			c.Address, c.Ubigeo = addr, ubi
+			_ = database.SetContactPrimaryAddress(s.db, c.ID, addr, ubi, c.Country)
 		}
 		if c.Active {
 			return &c, nil
@@ -461,6 +490,7 @@ func (s *ContactService) EnsureDefaultClient() (*database.TenantContact, error) 
 	if err := s.db.Create(contact).Error; err != nil {
 		return nil, err
 	}
+	_ = database.SetContactPrimaryAddress(s.db, contact.ID, contact.Address, contact.Ubigeo, contact.Country)
 	return contact, nil
 }
 

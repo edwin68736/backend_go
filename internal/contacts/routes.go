@@ -33,6 +33,13 @@ func RegisterRoutes(api fiber.Router) {
 	api.Post("/contacts", mod, loadRest, create, h.CreateAPI)
 	// Import masivo antes de /contacts/:id para que «bulk-import» no se lea como un id.
 	api.Post("/contacts/bulk-import", mod, loadRest, create, h.BulkImportAPI)
+	// Direcciones del contacto (varias por cliente/proveedor, una principal). Misma barrera que el contacto: leer = view,
+	// cambiar = edit (el alcance por tipo cliente/proveedor lo aplica el handler).
+	api.Get("/contacts/:id/addresses", mod, loadRest, view, h.ListAddressesAPI)
+	api.Post("/contacts/:id/addresses", mod, loadRest, edit, h.AddAddressAPI)
+	api.Put("/contacts/:id/addresses/:addressId", mod, loadRest, edit, h.UpdateAddressAPI)
+	api.Patch("/contacts/:id/addresses/:addressId/primary", mod, loadRest, edit, h.SetPrimaryAddressAPI)
+	api.Delete("/contacts/:id/addresses/:addressId", mod, loadRest, edit, h.DeleteAddressAPI)
 	api.Put("/contacts/:id", mod, loadRest, edit, h.UpdateAPI)
 	api.Post("/contacts/:id/photo", mod, loadRest, edit, h.UploadPhotoAPI)
 	api.Delete("/contacts/:id", mod, loadRest, del, h.DeleteAPI)

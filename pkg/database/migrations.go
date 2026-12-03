@@ -1001,6 +1001,9 @@ type TenantContact struct {
 	DeletedAt                       gorm.DeletedAt `gorm:"index" json:"-"`
 
 	ContactPersons []TenantContactPerson `gorm:"foreignKey:ContactID" json:"contact_persons,omitempty"`
+	// Addresses: direcciones del contacto (tenant_contact_addresses); address/ubigeo/country de arriba son el espejo de la principal.
+	// "-:migration": sin llave foránea en la BD (como V202, que no migra tenant_contacts): el borrado de contactos es lógico.
+	Addresses []TenantContactAddress `gorm:"foreignKey:ContactID;-:migration" json:"addresses,omitempty"`
 }
 
 // TenantContactPerson persona de contacto adicional (cliente o proveedor).

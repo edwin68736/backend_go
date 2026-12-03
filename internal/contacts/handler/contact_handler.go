@@ -152,14 +152,17 @@ type contactPersonBody struct {
 }
 
 type contactBody struct {
-	Type                            string              `json:"type"`
-	DocType                         string              `json:"doc_type"`
-	DocNumber                       string              `json:"doc_number"`
-	BusinessName                    string              `json:"business_name"`
-	TradeName                       string              `json:"trade_name"`
-	Address                         string              `json:"address"`
-	Ubigeo                          string              `json:"ubigeo"`
-	Country                         string              `json:"country"`
+	Type         string `json:"type"`
+	DocType      string `json:"doc_type"`
+	DocNumber    string `json:"doc_number"`
+	BusinessName string `json:"business_name"`
+	TradeName    string `json:"trade_name"`
+	Address      string `json:"address"`
+	Ubigeo       string `json:"ubigeo"`
+	Country      string `json:"country"`
+	// Addresses: lista completa de direcciones (la principal es la marcada). Ausente = apps antiguas: address/ubigeo/country
+	// actualizan solo la dirección principal.
+	Addresses                       []addressBody       `json:"addresses"`
 	Phone                           string              `json:"phone"`
 	Email                           string              `json:"email"`
 	PhotoURL                        string              `json:"photo_url"`
@@ -189,6 +192,7 @@ func bodyToInput(b contactBody) service.ContactInput {
 		Address:                         b.Address,
 		Ubigeo:                          b.Ubigeo,
 		Country:                         b.Country,
+		Addresses:                       addressesToInputs(b.Addresses),
 		Phone:                           b.Phone,
 		Email:                           b.Email,
 		PhotoURL:                        b.PhotoURL,
