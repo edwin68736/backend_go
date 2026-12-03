@@ -914,6 +914,8 @@ type TenantCompanyConfig struct {
 	TermsAndConditions     string     `gorm:"type:text" json:"terms_and_conditions"`
 	// Preferencia global: incluir términos en comprobantes/NV/cotizaciones nuevas.
 	ShowTermsConditions bool `gorm:"default:false" json:"show_terms_conditions"`
+	// Ajuste global: imprimir también los términos en el comprobante formato ticket (PDF y ESC/POS). Apagado por defecto; el A4 no depende de él.
+	ShowTermsOnTicket bool `gorm:"default:false" json:"show_terms_on_ticket"`
 	// ExportsEnabled: la empresa factura exportación de servicios a clientes del exterior (operaciones 0201/0202/0208). Apagado por
 	// defecto: exportar sin serlo tiene consecuencias tributarias, así que se activa a propósito en Ajustes.
 	ExportsEnabled bool `gorm:"column:exports_enabled;default:false" json:"exports_enabled"`

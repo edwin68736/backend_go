@@ -72,6 +72,7 @@ type CompanyConfigPatch struct {
 	AdditionalNotes                *string  `json:"additional_notes"`
 	TermsAndConditions             *string  `json:"terms_and_conditions"`
 	ShowTermsConditions            *bool    `json:"show_terms_conditions"`
+	ShowTermsOnTicket              *bool    `json:"show_terms_on_ticket"`
 	ExportsEnabled                 *bool    `json:"exports_enabled"`
 	ShowBusinessNameOnSaleNote     *bool    `json:"show_business_name_on_sale_note"`
 	ShowIgvBreakdownOnSaleNote     *bool    `json:"show_igv_breakdown_on_sale_note"`
@@ -132,6 +133,9 @@ func (s *CompanyService) ApplyConfigPatch(patch CompanyConfigPatch) error {
 	}
 	if patch.ShowTermsConditions != nil {
 		updates["show_terms_conditions"] = *patch.ShowTermsConditions
+	}
+	if patch.ShowTermsOnTicket != nil {
+		updates["show_terms_on_ticket"] = *patch.ShowTermsOnTicket
 	}
 	if patch.ExportsEnabled != nil {
 		updates["exports_enabled"] = *patch.ExportsEnabled

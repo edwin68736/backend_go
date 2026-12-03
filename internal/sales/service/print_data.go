@@ -241,6 +241,8 @@ type PrintCompany struct {
 	AdditionalNotes string `json:"additional_notes,omitempty"`
 	// Discriminar IGV/valor de venta en el impreso. Nuevo RUS = false (solo total).
 	ShowIgvBreakdown bool `json:"show_igv_breakdown"`
+	// Ajuste global del tenant: imprimir también los términos y condiciones en el ticket (el A4 no depende de él).
+	ShowTermsOnTicket bool `json:"show_terms_on_ticket"`
 	// Solo aplica a nota de venta (SUNAT 00): mostrar razón social del emisor en el impreso.
 	ShowBusinessNameOnSaleNote bool `json:"show_business_name_on_sale_note"`
 	// Solo aplica a nota de venta (SUNAT 00): discriminar Op. gravadas / IGV en el impreso.
@@ -427,6 +429,7 @@ func BuildPrintData(db *gorm.DB, sale *database.TenantSale, items []database.Ten
 			AdditionalNotes: strings.TrimSpace(company.AdditionalNotes),
 			// Nuevo RUS: la boleta no discrimina IGV en el impreso (Reglamento CP Art. 8).
 			ShowIgvBreakdown:           taxregime.For(company.TaxpayerRegime).ShowIgvBreakdown,
+			ShowTermsOnTicket:          company.ShowTermsOnTicket,
 			ShowBusinessNameOnSaleNote: company.ShowBusinessNameOnSaleNote,
 			ShowIgvBreakdownOnSaleNote: company.ShowIgvBreakdownOnSaleNote,
 			LogoSizeTicket:             normalizePrintLogoSize(company.LogoSizeTicket),
