@@ -30,6 +30,7 @@ import (
 	"tukifac/pkg/saas/docusage"
 	"tukifac/pkg/salecurrency"
 	"tukifac/pkg/salescope"
+	"tukifac/pkg/salestotals"
 	detraccionpkg "tukifac/pkg/sunat/detraccion"
 	sunatpre "tukifac/pkg/sunat/prepayment"
 	"tukifac/pkg/tax"
@@ -1424,6 +1425,17 @@ type SaleListSummary struct {
 	// Los campos sum_* planos de arriba suman todas las monedas tal cual (comportamiento legado,
 	// correcto solo si todo el filtro es una sola moneda): quien muestre importes debe usar este.
 	ByCurrency []SaleListCurrencySummary `json:"by_currency"`
+	// Totales en SOLES partidos por tipo de documento (pkg/salestotals, misma definición que el dashboard):
+	//   SumSunatGross  facturas y boletas vigentes del filtro, antes de notas de crédito
+	//   SumCreditNotes notas de crédito aceptadas que reducen un comprobante vigente (por su propia fecha de emisión)
+	//   SumSunat       SumSunatGross - SumCreditNotes: lo que debe cuadrar con el SIRE
+	//   SumNotaVenta   notas de venta vigentes (no SUNAT)
+	//   SumBusiness    SumSunat + SumNotaVenta
+	SumSunatGross  float64 `json:"sum_sunat_gross"`
+	SumCreditNotes float64 `json:"sum_credit_notes"`
+	SumSunat       float64 `json:"sum_sunat"`
+	SumNotaVenta   float64 `json:"sum_nota_venta"`
+	SumBusiness    float64 `json:"sum_business"`
 }
 
 type SaleListPaymentTotal struct {
@@ -1579,6 +1591,9 @@ func (s *SaleService) List(params SaleListParams) (sales []database.TenantSale, 
 	if !params.SkipSummary {
 		var sumErr error
 		summary, sumErr = s.saleListSummary(q.Session(&gorm.Session{}), useDistinct, len(params.SunatCodes) > 0 && !params.CommercialReport)
+		if sumErr == nil {
+			sumErr = s.applyCreditNotesToSummary(&summary, params)
+		}
 		if sumErr != nil {
 			return nil, 0, SaleListSummary{}, sumErr
 		}
@@ -1802,6 +1817,14 @@ func (s *SaleService) saleListSummary(q *gorm.DB, useDistinct, rowsAreDocuments 
 	out.CountActive = row.CountActive
 	out.SumConverted = row.SumConverted
 	out.CountConverted = row.CountConverted
+
+	// Totales en soles por tipo de documento. Las notas de crédito se suman aparte (List, con los filtros que les aplican).
+	sunatPEN, nvPEN, kindErr := salestotals.SumByKind(sc.sales(s.db.Model(&database.TenantSale{})).Where("tenant_sales.id IN (?)", idSub))
+	if kindErr != nil {
+		return out, kindErr
+	}
+	out.SumSunatGross, out.SumNotaVenta = money.RoundDisplay(sunatPEN), money.RoundDisplay(nvPEN)
+	out.SumSunat, out.SumBusiness = out.SumSunatGross, out.SumSunatGross+out.SumNotaVenta
 
 	type curAggRow struct {
 		Currency       string  `gorm:"column:cur_code"`
