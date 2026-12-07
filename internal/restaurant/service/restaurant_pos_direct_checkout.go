@@ -3,6 +3,7 @@ package service
 import (
 	"strings"
 
+	salecontext "tukifac/internal/fiscal/salecontext"
 	salesvc "tukifac/internal/sales/service"
 	"tukifac/pkg/database"
 	"tukifac/pkg/tax"
@@ -62,6 +63,7 @@ func (s *RestaurantPOSCheckoutService) checkoutDirect(
 		ExtraStockMovements: extraStock,
 		CentralTenantID:     in.CentralTenantID,
 		IdempotencyKey:      in.IdempotencyKey,
+		FiscalContext:       salecontext.ObservationsOnly(in.FiscalObservations),
 	})
 }
 

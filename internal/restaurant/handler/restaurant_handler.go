@@ -595,6 +595,8 @@ func (h *RestaurantHandler) BillSession(c fiber.Ctx) error {
 		ComandaSplits []service.ComandaSplit `json:"comanda_splits"`
 		// IdempotencyKey: UUID por intento de cobro; el reintento devuelve la venta ya creada.
 		IdempotencyKey string `json:"idempotency_key"`
+		// FiscalObservations: texto adicional del comprobante (opcional).
+		FiscalObservations string `json:"fiscal_observations"`
 	}
 	if err := c.Bind().JSON(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "datos inválidos"})
@@ -648,6 +650,7 @@ func (h *RestaurantHandler) BillSession(c fiber.Ctx) error {
 		ComandaIDs:         body.ComandaIDs,
 		ComandaSplits:      body.ComandaSplits,
 		IdempotencyKey:     body.IdempotencyKey,
+		FiscalObservations: body.FiscalObservations,
 	}, taxCfg)
 	return respondRestaurantSale(c, dbc, sale, err, body.Payments)
 }
@@ -715,6 +718,8 @@ func (h *RestaurantHandler) POSCheckout(c fiber.Ctx) error {
 		Payments           []service.PaymentInput `json:"payments"`
 		// IdempotencyKey: UUID por intento de cobro; el reintento devuelve la venta ya creada.
 		IdempotencyKey string `json:"idempotency_key"`
+		// FiscalObservations: texto adicional del comprobante (opcional).
+		FiscalObservations string `json:"fiscal_observations"`
 	}
 	if err := c.Bind().JSON(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "datos inválidos"})
@@ -786,6 +791,7 @@ func (h *RestaurantHandler) POSCheckout(c fiber.Ctx) error {
 		Payments:           body.Payments,
 		CentralTenantID:    centralTenantID,
 		IdempotencyKey:     body.IdempotencyKey,
+		FiscalObservations: body.FiscalObservations,
 	}, taxCfg)
 	return respondRestaurantSale(c, dbc, sale, err, body.Payments)
 }

@@ -17,6 +17,7 @@ import (
 	"tukifac/internal/restaurant/staff"
 	salesvc "tukifac/internal/sales/service"
 	"tukifac/internal/stockavailability"
+	salecontext "tukifac/internal/fiscal/salecontext"
 	"tukifac/pkg/database"
 	"tukifac/pkg/docseries"
 	"tukifac/pkg/gormutil"
@@ -1130,6 +1131,8 @@ type BillInput struct {
 	ComandaSplits []ComandaSplit
 	// IdempotencyKey: clave por intento de cobro (ver internal/sales/service/sale_idempotency.go).
 	IdempotencyKey string
+	// FiscalObservations: texto adicional del comprobante (se imprime y viaja en el CPE).
+	FiscalObservations string
 }
 
 // ComandaSplit: unidades de una comanda que entran en un cobro parcial (dividir cuenta).
@@ -1547,6 +1550,18 @@ func (s *RestaurantService) BillTable(input BillInput, taxCfg tax.Config) (*data
 		// Dirección del cliente congelada en la venta (elegida o la principal), igual que en SaleService.Create.
 		if sale.ContactID != nil && *sale.ContactID > 0 {
 			if err := database.SaveSaleClientAddress(tx, sale.ID, *sale.ContactID, input.ContactAddressID); err != nil {
+				return err
+			}
+		}
+		if fc := salecontext.ObservationsOnly(input.FiscalObservations); fc != nil {
+			if _, err := salecontext.NewService(tx).Persist(salecontext.PersistInput{
+				SaleID:        sale.ID,
+				UserID:        input.UserID,
+				SunatDocCode:  salecontext.SunatCodeFromSeries(&seriesRow, input.DocType),
+				SaleTotal:     sale.Total,
+				Currency:      sale.Currency,
+				FiscalContext: fc,
+			}); err != nil {
 				return err
 			}
 		}

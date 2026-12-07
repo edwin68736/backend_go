@@ -51,6 +51,8 @@ type POSCheckoutInput struct {
 	CentralTenantID    uint
 	// IdempotencyKey: UUID por intento de cobro; un reintento devuelve la venta ya creada.
 	IdempotencyKey string
+	// FiscalObservations: texto adicional del comprobante.
+	FiscalObservations string
 }
 
 // RestaurantPOSCheckoutService orquesta el checkout del POS de venta rápida
@@ -163,6 +165,7 @@ func (s *RestaurantPOSCheckoutService) Checkout(in POSCheckoutInput, taxCfg tax.
 		ApplyServiceCharge: in.ApplyServiceCharge,
 		CentralTenantID:    in.CentralTenantID,
 		IdempotencyKey:     in.IdempotencyKey,
+		FiscalObservations: in.FiscalObservations,
 	}, taxCfg)
 	if err != nil {
 		discard() // no hace nada si el pedido sí llegó a cobrarse
