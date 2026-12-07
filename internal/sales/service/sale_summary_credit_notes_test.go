@@ -116,3 +116,32 @@ func TestSaleService_List_Summary_SoloFacturasNoRestaNCdeBoletas(t *testing.T) {
 		t.Errorf("solo facturas: sum_sunat=%.2f want 970", sum.SumSunat)
 	}
 }
+
+// Buscar por comprobante o cliente: la NC resta cuando coincide el comprobante que corrige, no el de la propia nota.
+func TestSaleService_List_Summary_BusquedaRestaLaNCDelComprobante(t *testing.T) {
+	db := setupSaleListSummaryDB(t)
+	if err := db.AutoMigrate(&database.TenantContact{}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	mk := func(s database.TenantSale) uint {
+		s.BranchID, s.UserID, s.IssueDate, s.Status = 1, 1, now, "paid"
+		if err := db.Create(&s).Error; err != nil {
+			t.Fatal(err)
+		}
+		return s.ID
+	}
+	fac := mk(database.TenantSale{Series: "F001", Number: "00000040", Correlative: 40, DocType: "FACTURA", Total: 100})
+	mk(database.TenantSale{Series: "F001", Number: "00000041", Correlative: 41, DocType: "FACTURA", Total: 500})
+	mk(database.TenantSale{Series: "FC01", Number: "00000003", Correlative: 3, DocType: "NOTA_CREDITO", Total: 30, BillingStatus: "accepted", OriginalSaleID: &fac})
+
+	for query, want := range map[string]float64{"F001": 570, "00000040": 70, "F001-40": 70, "00000041": 500} {
+		_, _, sum, err := NewSaleService(db).List(SaleListParams{Query: query})
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		if math.Abs(sum.SumSunat-want) > 0.005 {
+			t.Errorf("búsqueda %q: sum_sunat=%.2f want %.2f", query, sum.SumSunat, want)
+		}
+	}
+}

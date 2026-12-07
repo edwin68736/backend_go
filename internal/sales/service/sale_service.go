@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -1560,26 +1559,7 @@ func (s *SaleService) List(params SaleListParams) (sales []database.TenantSale, 
 		q = q.Where("(SELECT COUNT(1) FROM tenant_sale_payments tsp WHERE tsp.sale_id = tenant_sales.id) <= 1")
 	}
 	if params.Query != "" {
-		trimmed := strings.TrimSpace(params.Query)
-		like := "%" + trimmed + "%"
-		conds := []string{
-			"tenant_sales.number LIKE ?",
-			"tenant_sales.series LIKE ?",
-			"CONCAT(tenant_sales.series, '-', tenant_sales.number) LIKE ?",
-			"tc_filter.business_name LIKE ?",
-			"tc_filter.doc_number LIKE ?",
-		}
-		args := []interface{}{like, like, like, like, like}
-		// "B001-358" debe encontrar "B001-00000358": comparar serie + correlativo numérico
-		// aparte del LIKE, que solo matchea substring literal y no ignora los ceros a la izquierda.
-		if m := saleSeriesCorrelativeQueryRe.FindStringSubmatch(trimmed); m != nil {
-			if correlative, err := strconv.ParseUint(m[2], 10, 64); err == nil {
-				conds = append(conds, "(tenant_sales.series LIKE ? AND tenant_sales.correlative = ?)")
-				args = append(args, "%"+m[1]+"%", correlative)
-			}
-		}
-		q = q.Joins("LEFT JOIN tenant_contacts tc_filter ON tc_filter.id = tenant_sales.contact_id").
-			Where(strings.Join(conds, " OR "), args...)
+		q = applySaleSearch(q, params.Query)
 	}
 	if params.DateFrom != nil {
 		q = q.Where("tenant_sales.issue_date >= ?", params.DateFrom)

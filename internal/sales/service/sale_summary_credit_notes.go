@@ -1,7 +1,10 @@
 package service
 
 import (
+	"strconv"
 	"strings"
+
+	"gorm.io/gorm"
 
 	"tukifac/pkg/database"
 	"tukifac/pkg/money"
@@ -40,10 +43,10 @@ func (s *SaleService) applyCreditNotesToSummary(summary *SaleListSummary, p Sale
 	if types := affectedDocTypes(p); types != nil {
 		q = q.Where("tenant_sales.original_sale_id IN (SELECT o2.id FROM tenant_sales o2 WHERE o2.doc_type IN ?)", types)
 	}
-	if t := strings.TrimSpace(p.Query); t != "" {
-		like := "%" + t + "%"
-		q = q.Joins("LEFT JOIN tenant_contacts tc_nc ON tc_nc.id = tenant_sales.contact_id").
-			Where("tc_nc.business_name LIKE ? OR tc_nc.doc_number LIKE ?", like, like)
+	// La nota entra si el comprobante que CORRIGE coincide con la búsqueda (igual que el filtro «solo facturas / solo boletas»).
+	if strings.TrimSpace(p.Query) != "" {
+		matches := applySaleSearch(s.db.Model(&database.TenantSale{}), p.Query).Select("tenant_sales.id")
+		q = q.Where("tenant_sales.original_sale_id IN (?)", matches)
 	}
 	v, err := salestotals.SumPEN(q)
 	if err != nil {
@@ -104,4 +107,29 @@ func affectedDocTypes(p SaleListParams) []string {
 		return []string{t}
 	}
 	return nil
+}
+
+// applySaleSearch filtro de texto del listado (número, serie, comprobante, cliente). Lo usan el listado y las notas de crédito del
+// resumen, para que ambos busquen igual.
+func applySaleSearch(q *gorm.DB, query string) *gorm.DB {
+	trimmed := strings.TrimSpace(query)
+	like := "%" + trimmed + "%"
+	conds := []string{
+		"tenant_sales.number LIKE ?",
+		"tenant_sales.series LIKE ?",
+		"CONCAT(tenant_sales.series, '-', tenant_sales.number) LIKE ?",
+		"tc_filter.business_name LIKE ?",
+		"tc_filter.doc_number LIKE ?",
+	}
+	args := []interface{}{like, like, like, like, like}
+	// "B001-358" debe encontrar "B001-00000358": comparar serie + correlativo numérico
+	// aparte del LIKE, que solo matchea substring literal y no ignora los ceros a la izquierda.
+	if m := saleSeriesCorrelativeQueryRe.FindStringSubmatch(trimmed); m != nil {
+		if correlative, err := strconv.ParseUint(m[2], 10, 64); err == nil {
+			conds = append(conds, "(tenant_sales.series LIKE ? AND tenant_sales.correlative = ?)")
+			args = append(args, "%"+m[1]+"%", correlative)
+		}
+	}
+	return q.Joins("LEFT JOIN tenant_contacts tc_filter ON tc_filter.id = tenant_sales.contact_id").
+		Where(strings.Join(conds, " OR "), args...)
 }
