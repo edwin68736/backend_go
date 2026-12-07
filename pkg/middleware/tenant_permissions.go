@@ -2,6 +2,11 @@ package middleware
 
 // tenantHasPermission indica si el usuario tiene el permiso requerido, incluyendo
 // implicaciones habituales (p. ej. cashbank.open → consultar sesión cashbank.view).
+// TenantHasPermission versión exportada, para handlers que deciden qué devolver sin responder 403.
+func TenantHasPermission(permissions []string, required string) bool {
+	return tenantHasPermission(permissions, required)
+}
+
 func tenantHasPermission(permissions []string, required string) bool {
 	if required == "" {
 		return false

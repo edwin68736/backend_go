@@ -65,6 +65,8 @@ func RegisterRoutes(api fiber.Router) {
 	api.Post("/billing/voided", mod, send, h.CreateVoidedAPI)
 	api.Get("/billing/voided/:id/status", mod, view, h.GetVoidedStatusAPI)
 	api.Get("/billing/notification-counts", mod, view, h.NotificationCountsAPI)
+	// Sin permiso de ruta: el handler responde show=false a quien no debe ver el aviso.
+	api.Get("/billing/weekly-sunat-status", mod, h.WeeklySunatStatusAPI)
 	api.Get("/billing/invoice-status", mod, send, h.ConsultInvoiceStatusAPI)
 	// Guías de remisión
 	api.Get("/billing/despatches", mod, despatchMod, despatch, h.ListDespatchesAPI)
