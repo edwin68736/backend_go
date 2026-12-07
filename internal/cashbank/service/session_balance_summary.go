@@ -105,7 +105,7 @@ func buildSessionBalanceSummary(openingBalance float64, cashMovs []database.Tena
 	// método, así que ambas consultas (cashMovs arriba, bankMovs aquí) son necesariamente
 	// disjuntas por construcción y no hay riesgo de doble conteo.
 	for _, m := range bankMovs {
-		code := methodByAccount[m.BankAccountID]
+		code := bankMovementMethod(m, methodByAccount)
 		if code == "" {
 			// Cuenta sin método de pago vinculado (ni por FK ni por el texto legado): no
 			// hay forma de saber cuál es, pero el movimiento sigue perteneciendo a la

@@ -71,6 +71,8 @@ func (s *CashBankService) CreateBankReversal(tx *gorm.DB, original database.Tena
 		// anulada seguía apareciendo como ingreso activo en el balance en vivo de su sesión
 		// original. Mismo criterio que ya usa CreateCashReversal para tenant_cash_movements.
 		CashSessionID: original.CashSessionID,
+		PaymentMethod: original.PaymentMethod,
+		ContactID:     original.ContactID,
 		Category:      category,
 		Notes:         notes,
 		CreatedAt:     now,
@@ -164,6 +166,17 @@ func (s *CashBankService) CreateCashReversal(tx *gorm.DB, original database.Tena
 // forma segura de saber cuál es el movimiento real; nunca se adivina. GetMovements ya devuelve
 // ese dato (CashMovementView.Kind) para que el frontend lo reenvíe tal cual.
 func (s *CashBankService) ReverseManualMovement(tx *gorm.DB, kind string, movementID, userID uint, notes string) error {
+	exec := s.db
+	if tx != nil {
+		exec = tx
+	}
+	// Una sola transacción: el movimiento compensatorio y el saldo de la cuenta se graban juntos o no se graba nada.
+	return exec.Transaction(func(tx *gorm.DB) error {
+		return s.reverseManualMovementTx(tx, kind, movementID, userID, notes)
+	})
+}
+
+func (s *CashBankService) reverseManualMovementTx(tx *gorm.DB, kind string, movementID, userID uint, notes string) error {
 	switch kind {
 	case "cash":
 		return s.reverseManualCashMovement(tx, movementID, userID, notes)
@@ -199,9 +212,13 @@ func (s *CashBankService) reverseManualCashMovement(tx *gorm.DB, movementID, use
 	if already {
 		return errors.New("este movimiento ya fue revertido")
 	}
-	var session database.TenantCashSession
-	if err := exec.First(&session, original.CashSessionID).Error; err != nil {
-		return errors.New("sesión de caja no encontrada")
+	session, err := lockCashSession(exec, original.CashSessionID)
+	if err != nil {
+		return err
+	}
+	// Se vuelve a mirar con la caja bloqueada: dos anulaciones simultáneas no deben compensar dos veces.
+	if done, err := movementAlreadyReversed(exec, "tenant_cash_movements", original.ID); err != nil || done {
+		return errors.New("este movimiento ya fue revertido")
 	}
 	if session.Status != "open" {
 		return errors.New("no se puede revertir un movimiento de una sesión ya cerrada")
@@ -242,9 +259,12 @@ func (s *CashBankService) reverseManualBankMovement(tx *gorm.DB, movementID, use
 	if original.CashSessionID == nil {
 		return errors.New("sesión de caja no encontrada")
 	}
-	var session database.TenantCashSession
-	if err := exec.First(&session, *original.CashSessionID).Error; err != nil {
-		return errors.New("sesión de caja no encontrada")
+	session, err := lockCashSession(exec, *original.CashSessionID)
+	if err != nil {
+		return err
+	}
+	if done, err := movementAlreadyReversed(exec, "tenant_bank_movements", original.ID); err != nil || done {
+		return errors.New("este movimiento ya fue revertido")
 	}
 	if session.Status != "open" {
 		return errors.New("no se puede revertir un movimiento de una sesión ya cerrada")

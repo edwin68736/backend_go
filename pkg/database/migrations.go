@@ -2521,6 +2521,10 @@ type TenantBankMovement struct {
 	// criterio que TenantCashMovement.ContactID (nulo en movimientos de venta/compra, que ya se
 	// vinculan por SaleID/PurchaseID).
 	ContactID *uint     `gorm:"index" json:"contact_id,omitempty"`
+	// PaymentMethod (V205): método elegido en un movimiento MANUAL. Varios métodos pueden compartir una cuenta (o elegirse otra
+	// cuenta de destino), así que deducirlo de la cuenta lo mostraba como otro método. Vacío (ventas, compras, filas
+	// anteriores) = se deduce de la cuenta.
+	PaymentMethod string `gorm:"size:50" json:"payment_method,omitempty"`
 	// Snapshot de moneda (V182): Amount está en la moneda del documento de origen (Currency); ExchangeRate es el TC con el que se
 	// valuó y AmountPEN el equivalente en soles (nil = no se pudo valuar: lectores derivan del documento). Ver movement_snapshot.go.
 	Currency     string   `gorm:"size:10;default:'PEN'" json:"currency"`

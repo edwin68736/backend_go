@@ -210,7 +210,15 @@ func ApplyCurrencySummary(summary *MovementChannelSummary, rows []MovementReport
 	// El neto (y por tanto el saldo físico) SÍ incluye las transferencias: el efectivo realmente entra o sale de la caja.
 	summary.NetMovementPEN = money.RoundDisplay(summary.SumIncomePEN - summary.SumExpensePEN + summary.TransfersInPEN - summary.TransfersOutPEN)
 	summary.RateEstimatedCount, summary.RateMissingCount = 0, 0
+	summary.CancelledIncomePEN, summary.CancelledExpensePEN = 0, 0
 	for _, r := range rows {
+		if r.Voided || r.IsReversal {
+			if r.Amount >= 0 {
+				summary.CancelledIncomePEN = money.RoundDisplay(summary.CancelledIncomePEN + r.AmountPEN)
+			} else {
+				summary.CancelledExpensePEN = money.RoundDisplay(summary.CancelledExpensePEN - r.AmountPEN)
+			}
+		}
 		if r.RateEstimated {
 			summary.RateEstimatedCount++
 		}

@@ -235,38 +235,78 @@ func (h *CashBankHandler) ReverseMovementAPI(c fiber.Ctx) error {
 		kind = "cash"
 	}
 
+	if denied, resp := manualMovementDenied(c, svc, kind, uint(id), "revertir"); denied {
+		return resp
+	}
+	if err := svc.ReverseManualMovement(db(c), kind, uint(id), userID(c), body.Notes); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(fiber.Map{"success": true})
+}
+
+// manualMovementDenied valida que el usuario pueda escribir en la caja del movimiento (sucursal y dueño). Si no, responde.
+func manualMovementDenied(c fiber.Ctx, svc *service.CashBankService, kind string, id uint, action string) (bool, error) {
 	var sessionID uint
 	switch kind {
 	case "cash":
 		var mov database.TenantCashMovement
-		if err := db(c).First(&mov, uint(id)).Error; err != nil {
-			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Movimiento no encontrado"})
+		if err := db(c).First(&mov, id).Error; err != nil {
+			return true, c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Movimiento no encontrado"})
 		}
 		sessionID = mov.CashSessionID
 	case "bank":
 		var mov database.TenantBankMovement
-		if err := db(c).First(&mov, uint(id)).Error; err != nil {
-			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Movimiento no encontrado"})
+		if err := db(c).First(&mov, id).Error; err != nil {
+			return true, c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Movimiento no encontrado"})
 		}
 		if mov.CashSessionID == nil {
-			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Sesión de caja no encontrada"})
+			return true, c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Sesión de caja no encontrada"})
 		}
 		sessionID = *mov.CashSessionID
 	default:
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Tipo de movimiento inválido"})
+		return true, c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Tipo de movimiento inválido"})
 	}
 
 	sess, err := svc.GetSessionByID(sessionID)
 	if err != nil {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Sesión de caja no encontrada"})
+		return true, c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Sesión de caja no encontrada"})
 	}
 	if denied, resp := sessionWriteDenied(c, sess); denied {
-		return resp
+		return true, resp
 	}
 	if !canAccessCashSession(c, sess) {
-		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "No puede revertir movimientos de esta sesión"})
+		return true, c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "No puede " + action + " movimientos de esta sesión"})
 	}
-	if err := svc.ReverseManualMovement(db(c), kind, uint(id), userID(c), body.Notes); err != nil {
+	return false, nil
+}
+
+// UpdateExpenseAPI PUT /api/cashbank/movements/:id — corrige un egreso manual mientras su caja siga abierta.
+func (h *CashBankHandler) UpdateExpenseAPI(c fiber.Ctx) error {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 32)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "ID inválido"})
+	}
+	var body struct {
+		Kind                 string  `json:"kind"` // cash | bank
+		Category             string  `json:"category"`
+		Reference            string  `json:"reference"`
+		PaymentMethod        string  `json:"payment_method"`
+		Amount               float64 `json:"amount"`
+		Notes                string  `json:"notes"`
+		ContactID            *uint   `json:"contact_id"`
+		DestinationAccountID *uint   `json:"destination_account_id"`
+	}
+	if err := c.Bind().JSON(&body); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "JSON inválido"})
+	}
+	svc := service.NewCashBankService(db(c))
+	if denied, resp := manualMovementDenied(c, svc, body.Kind, uint(id), "editar"); denied {
+		return resp
+	}
+	if err := svc.UpdateManualExpense(body.Kind, uint(id), service.ExpenseUpdate{
+		Category: body.Category, Reference: body.Reference, PaymentMethod: body.PaymentMethod, Amount: body.Amount,
+		Notes: body.Notes, ContactID: body.ContactID, DestinationAccountID: body.DestinationAccountID,
+	}); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 	return c.JSON(fiber.Map{"success": true})

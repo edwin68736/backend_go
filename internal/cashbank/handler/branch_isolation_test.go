@@ -116,6 +116,7 @@ func newCashbankBranchApp(db *gorm.DB) *fiber.App {
 	app.Get("/cashbank/sessions/:id/balance", h.GetSessionBalanceAPI)
 	app.Get("/cashbank/sessions/:id/movements", h.GetMovementsAPI)
 	app.Post("/cashbank/sessions/:id/movements", h.AddMovementAPI)
+	app.Put("/cashbank/movements/:id", h.UpdateExpenseAPI)
 	app.Post("/cashbank/movements/:id/reverse", h.ReverseMovementAPI)
 	app.Get("/cashbank/sessions/:id/report", h.GetSessionReportAPI)
 	app.Get("/cashbank/reports/movements", h.ListMovementsReportAPI)

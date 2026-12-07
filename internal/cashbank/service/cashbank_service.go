@@ -378,81 +378,17 @@ func (s *CashBankService) AddMovementToAccount(sessionID, userID uint, movType, 
 		contactID = nil
 	}
 
-	desc := "Caja: " + category
-	if reference != "" {
-		desc += " " + reference
+	acc, err := s.resolveManualDestination(movType, paymentMethod, accountID)
+	if err != nil {
+		return err
 	}
-
-	// Un ingreso/egreso manual va a EXACTAMENTE un destino, nunca a los dos: TenantBankMovement
-	// si el método tiene una cuenta bancaria asociada (Yape/Plin/Tarjeta/Transferencia/lo que
-	// esté configurado), o TenantCashMovement en cualquier otro caso (efectivo, o un método sin
-	// cuenta configurada). Antes se creaban SIEMPRE ambos — el TenantCashMovement de abajo,
-	// incondicional, más esta misma llamada a RecordPaymentToAccount — así que un ingreso/egreso
-	// manual por un método con cuenta bancaria quedaba duplicado: una vez como movimiento de
-	// caja (con ese payment_method "impostado", contaminando tenant_cash_movements) y otra vez,
-	// correctamente, como movimiento bancario. resolveAccountForPaymentMethod es la misma
-	// resolución que usa RecordPaymentToAccount internamente, así que esta decisión nunca puede
-	// divergir de lo que esa función haría.
-	//
-	// No se delega en RecordPaymentToAccount (que no conoce category/notes: los usa solo
-	// GetMovements/GetSessionReport/ReverseManualMovement para mostrar y revertir un manual no
-	// efectivo con los mismos datos que uno en efectivo) — se crea aquí mismo para no forzar esos
-	// dos campos, ajenos a un pago de venta/compra, en la firma compartida por esos otros casos.
-	acc, accErr := s.resolveAccountForPaymentMethod(paymentMethod)
-	if accountID != nil && *accountID > 0 {
-		if accErr != nil || acc == nil {
-			return errors.New("el efectivo siempre se registra en la caja; no admite una cuenta bancaria")
-		}
-		chosen, err := s.ValidatePaymentDestinationAccount(nil, *accountID)
-		if err != nil {
-			return err
-		}
-		acc = chosen
-	}
-	if accErr == nil && acc != nil {
-		if err := requireRateForManualUSD(acc, time.Now()); err != nil {
-			return err
-		}
-		movType2 := "debit"
-		delta := -amount
-		if movType == "income" {
-			movType2 = "credit"
-			delta = amount
-		}
-		now := time.Now()
-		bm := database.TenantBankMovement{
-			BankAccountID: acc.ID,
-			Type:          movType2,
-			Amount:        amount,
-			Description:   desc,
-			Reference:     reference,
-			Category:      category,
-			Notes:         notes,
-			Date:          now,
-			UserID:        userID,
-			CashSessionID: &sessionID,
-			ContactID:     contactID,
-			CreatedAt:     now,
-		}
-		return s.db.Transaction(func(tx *gorm.DB) error {
-			if err := tx.Create(&bm).Error; err != nil {
-				return err
-			}
-			return applyBankDelta(tx, acc.ID, &bm, delta, true)
+	now := time.Now()
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		return createManualMovement(tx, manualMovementRow{
+			sessionID: sessionID, userID: userID, movType: movType, category: category, reference: reference,
+			paymentMethod: paymentMethod, amount: amount, notes: notes, contactID: contactID, account: acc, at: now,
 		})
-	}
-	return s.db.Create(&database.TenantCashMovement{
-		CashSessionID: sessionID,
-		Type:          movType,
-		Amount:        amount,
-		PaymentMethod: paymentMethod,
-		Category:      category,
-		Reference:     reference,
-		Notes:         notes,
-		UserID:        userID,
-		ContactID:     contactID,
-		CreatedAt:     time.Now(),
-	}).Error
+	})
 }
 
 // CashMovementView una fila de la lista de movimientos MANUALES de una sesión (pantalla de
@@ -509,7 +445,7 @@ func (s *CashBankService) GetMovements(sessionID uint) ([]CashMovementView, erro
 			}
 			views = append(views, CashMovementView{
 				ID: m.ID, Kind: "bank", CashSessionID: sessionID, Type: movType, Amount: m.Amount,
-				PaymentMethod: methodByAccount[m.BankAccountID], Category: m.Category, Reference: m.Reference,
+				PaymentMethod: bankMovementMethod(m, methodByAccount), Category: m.Category, Reference: m.Reference,
 				Notes: m.Notes, ReversalOfID: m.ReversalOfID, UserID: m.UserID, CreatedAt: m.CreatedAt,
 			})
 		}

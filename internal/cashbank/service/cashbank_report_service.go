@@ -210,6 +210,17 @@ type MovementReportRow struct {
 	RateMissing   bool     `json:"rate_missing,omitempty"`
 	// AccountName: cuenta bancaria/billetera a la que entró (o de la que salió) el dinero de un movimiento no efectivo. Vacío en efectivo.
 	AccountName string `json:"account_name,omitempty"`
+	// Solo en movimientos MANUALES de caja (sin venta, compra ni transferencia): ManualKind ("cash"|"bank") y ManualID identifican
+	// el registro para editar o anular (el id de su tabla, no MovementID). Voided: ya anulado. IsReversal: es la anulación de otro.
+	// SessionOpen: su caja sigue abierta (única condición en que se puede editar o anular; el servidor la vuelve a exigir).
+	ManualKind    string  `json:"manual_kind,omitempty"`
+	ManualID      uint    `json:"manual_id,omitempty"`
+	ManualAmount  float64 `json:"manual_amount,omitempty"` // importe tal como se tecleó (en la moneda de la cuenta)
+	ContactID     *uint  `json:"contact_id,omitempty"`
+	BankAccountID uint   `json:"bank_account_id,omitempty"`
+	Voided        bool   `json:"voided,omitempty"`
+	IsReversal    bool   `json:"is_reversal,omitempty"`
+	SessionOpen   bool   `json:"session_open,omitempty"`
 }
 
 // MovementChannelSummary totales de un canal (efectivo o electrónico).
@@ -234,6 +245,10 @@ type MovementChannelSummary struct {
 	// negocio, así que no entran en SumIncome/SumExpense; sí en NetMovementPEN y el saldo físico (el efectivo realmente se mueve).
 	TransfersInPEN  float64 `json:"transfers_in_pen"`
 	TransfersOutPEN float64 `json:"transfers_out_pen"`
+	// CancelledIncomePEN/CancelledExpensePEN: parte de SumIncomePEN/SumExpensePEN que son movimientos manuales anulados o sus
+	// anulaciones (se compensan entre sí). Ingresos/Egresos las restan de su total.
+	CancelledIncomePEN  float64 `json:"cancelled_income_pen"`
+	CancelledExpensePEN float64 `json:"cancelled_expense_pen"`
 }
 
 // MovementChannelBlock filas paginadas y resumen de un canal.
@@ -680,7 +695,7 @@ func (s *CashBankService) GetSessionReport(sessionID uint) (*SessionReport, erro
 	if len(manualBankMovs) > 0 {
 		methodByAccount := s.paymentMethodCodesByBankAccount(manualBankMovs)
 		for _, m := range manualBankMovs {
-			code := methodByAccount[m.BankAccountID]
+			code := bankMovementMethod(m, methodByAccount)
 			if code == "" {
 				// Cuenta sin método de pago vinculado (ni por FK ni por texto legado): mismo
 				// criterio que paymentMethodCodesByBankAccount en GetSessionBalanceSummary — no
@@ -971,6 +986,7 @@ func (s *CashBankService) ListMovementsReport(f MovementReportFilters) (Movement
 	sortMovementRowsDesc(all)
 	s.enrichMovementRowsCurrency(all)
 	s.enrichMovementRowsAccountNames(all)
+	s.enrichManualMovementRows(all)
 
 	var cashChannel, electronicChannel, detractionChannel []MovementReportRow
 	for _, row := range all {
@@ -1707,6 +1723,11 @@ func (s *CashBankService) buildCashMovementReportRows(f MovementReportFilters) (
 		}
 		row.UserName = users[m.UserID]
 		row.PaymentMethod = normalizeReportMethod(m.PaymentMethod)
+		if m.SaleID == nil && m.PurchaseID == nil && m.TransferID == nil {
+			row.ManualKind, row.ManualID, row.ContactID = "cash", m.ID, m.ContactID
+			row.ManualAmount = m.Amount
+			row.IsReversal = m.ReversalOfID != nil
+		}
 
 		if m.SaleID != nil && m.Type == "expense" {
 			row.Type = "anulacion_venta"
@@ -1836,7 +1857,7 @@ func (s *CashBankService) buildManualBankMovementRows(f MovementReportFilters) (
 	accountNames := s.bankAccountNamesFor(movements)
 	rows := make([]MovementReportRow, 0, len(movements))
 	for _, m := range movements {
-		code := methodByAccount[m.BankAccountID]
+		code := bankMovementMethod(m, methodByAccount)
 		if code == "" {
 			code = "otros"
 		}
@@ -1866,7 +1887,17 @@ func (s *CashBankService) buildManualBankMovementRows(f MovementReportFilters) (
 				contactName = name
 			}
 		}
+		manualKind := "bank"
+		if m.TransferID != nil {
+			manualKind = ""
+		}
 		rows = append(rows, MovementReportRow{
+			ManualKind:    manualKind,
+			ManualID:      m.ID,
+			ManualAmount:  m.Amount,
+			ContactID:     m.ContactID,
+			BankAccountID: m.BankAccountID,
+			IsReversal:    m.ReversalOfID != nil,
 			Date:          m.CreatedAt,
 			Type:          typ,
 			DocNumber:     m.Reference,
