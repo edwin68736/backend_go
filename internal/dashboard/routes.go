@@ -17,4 +17,7 @@ func RegisterRoutes(api fiber.Router) {
 	api.Get("/dashboard/stats", view, h.StatsAPI)
 	api.Get("/dashboard/analytics", view, h.AnalyticsAPI)
 	api.Get("/dashboard/profit", view, h.ProfitAPI)
+	// Inicio no es el Dashboard: cualquier usuario autenticado lo ve, pero solo con sus propios datos y solo
+	// los bloques que su rol permite (ver home_api.go). Por eso NO lleva dashboard.view.
+	api.Get("/home/summary", h.HomeSummaryAPI)
 }
