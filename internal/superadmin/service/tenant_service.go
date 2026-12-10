@@ -596,6 +596,39 @@ func (s *TenantService) GetRestaurantRecipes(tenantID uint) (enabled, available 
 	return database.RecipesEnabled(tenantDB), true, nil
 }
 
+// WeeklyNoticePreviewHours: cuánto dura la vista previa del aviso semanal antes de apagarse sola.
+const WeeklyNoticePreviewHours = 24
+
+// SetWeeklyNoticePreview activa (por 24 h) o apaga la vista previa del aviso semanal de comprobantes aceptados para una
+// empresa. No toca el aviso automático de los viernes, que sigue saliendo para todos. Devuelve el vencimiento (nil si se apagó).
+func (s *TenantService) SetWeeklyNoticePreview(tenantID uint, enabled bool) (*time.Time, error) {
+	var until *time.Time
+	if enabled {
+		t := time.Now().Add(WeeklyNoticePreviewHours * time.Hour)
+		until = &t
+	}
+	res := s.db.Model(&database.Tenant{}).Where("id = ?", tenantID).Update("weekly_notice_preview_until", until)
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return nil, errors.New("empresa no encontrada")
+	}
+	return until, nil
+}
+
+// GetWeeklyNoticePreview: vencimiento de la vista previa (nil si no está activa o ya venció).
+func (s *TenantService) GetWeeklyNoticePreview(tenantID uint) (*time.Time, error) {
+	var tenant database.Tenant
+	if err := s.db.Select("id", "weekly_notice_preview_until").First(&tenant, tenantID).Error; err != nil {
+		return nil, errors.New("empresa no encontrada")
+	}
+	if tenant.WeeklyNoticePreviewUntil == nil || !tenant.WeeklyNoticePreviewUntil.After(time.Now()) {
+		return nil, nil
+	}
+	return tenant.WeeklyNoticePreviewUntil, nil
+}
+
 func (s *TenantService) SetModule(tenantID uint, moduleKey string, enabled bool) error {
 	var mod database.TenantModule
 	err := s.db.Where("tenant_id = ? AND module_key = ?", tenantID, moduleKey).First(&mod).Error

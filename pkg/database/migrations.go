@@ -32,6 +32,10 @@ type Tenant struct {
 	TrialEndsAt        *time.Time     `json:"trial_ends_at"`
 	StrikeCount        int            `gorm:"default:0" json:"strike_count"`
 	PaymentBlocked     bool           `gorm:"default:false" json:"payment_blocked"`
+	// WeeklyNoticePreviewUntil: mientras sea futuro, el aviso semanal de comprobantes aceptados se muestra a esta
+	// empresa aunque no sea viernes ni estén todos aceptados (solo para verlo/probarlo). No altera el aviso
+	// automático de los viernes, que sigue saliendo para todos.
+	WeeklyNoticePreviewUntil *time.Time `json:"weekly_notice_preview_until"`
 	CreatedAt          time.Time      `json:"created_at"`
 	UpdatedAt          time.Time      `json:"updated_at"`
 	DeletedAt          gorm.DeletedAt `gorm:"index" json:"-"`

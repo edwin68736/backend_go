@@ -94,6 +94,8 @@ func RegisterRoutes(app *fiber.App) {
 	saAPI.Post("/tenants/:id/modules", middleware.RequireSAPermission("empresas.update"), tenantHandler.SetModuleAPI)
 	saAPI.Get("/tenants/:id/restaurant-recipes", middleware.RequireSAPermission("empresas.view"), tenantHandler.GetRestaurantRecipesAPI)
 	saAPI.Put("/tenants/:id/restaurant-recipes", middleware.RequireSAPermission("empresas.update"), tenantHandler.SetRestaurantRecipesAPI)
+	saAPI.Get("/tenants/:id/weekly-notice-preview", middleware.RequireSAPermission("empresas.view"), tenantHandler.GetWeeklyNoticePreviewAPI)
+	saAPI.Put("/tenants/:id/weekly-notice-preview", middleware.RequireSAPermission("empresas.update"), tenantHandler.SetWeeklyNoticePreviewAPI)
 	// Fase 5 (etapa 3, Grupo 4): hallazgo — /tenants/:id/migrate es una RUTA DUPLICADA de
 	// /migrations/:tenantId/migrate (mismo efecto real: migra un tenant, por un código distinto,
 	// TenantService.RunMigrations en vez de MigrationFleetService.MigrateOne). Se cierra con el

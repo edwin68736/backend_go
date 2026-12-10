@@ -201,6 +201,7 @@ var protectedRoutesEtapa2 = []protectedRoute{
 	{"GET", "/api/superadmin/tenants/1", "empresas.view"},
 	{"GET", "/api/superadmin/tenants/1/modules", "empresas.view"},
 	{"GET", "/api/superadmin/tenants/1/restaurant-recipes", "empresas.view"},
+	{"GET", "/api/superadmin/tenants/1/weekly-notice-preview", "empresas.view"},
 	// ubigeo + consulta (empresas.view — ver informe de la etapa)
 	{"GET", "/api/superadmin/ubigeo/regiones", "empresas.view"},
 	{"GET", "/api/superadmin/ubigeo/provincias", "empresas.view"},
@@ -242,8 +243,8 @@ var protectedRoutesEtapa2 = []protectedRoute{
 
 func TestProtectedRoutesEtapa2_Count(t *testing.T) {
 	// 7 de la etapa 1 + 52 de la etapa 2 + 3 del resumen fiscal por tenant (tenant-summary) + 2 de alertas (reconocer/resolver) = 64.
-	if len(protectedRoutesEtapa2) != 65 {
-		t.Fatalf("protectedRoutesEtapa2 tiene %d entradas, esperado 65 — actualiza este test junto con el informe si cambia intencionalmente", len(protectedRoutesEtapa2))
+	if len(protectedRoutesEtapa2) != 66 {
+		t.Fatalf("protectedRoutesEtapa2 tiene %d entradas, esperado 66 — actualiza este test junto con el informe si cambia intencionalmente", len(protectedRoutesEtapa2))
 	}
 }
 
@@ -329,6 +330,7 @@ var protectedRoutesGrupo1 = []protectedRoute{
 	{"PATCH", "/api/superadmin/tenants/1/status", "empresas.change_status"},
 	{"POST", "/api/superadmin/tenants/1/modules", "empresas.update"},
 	{"PUT", "/api/superadmin/tenants/1/restaurant-recipes", "empresas.update"},
+	{"PUT", "/api/superadmin/tenants/1/weekly-notice-preview", "empresas.update"},
 	{"PUT", "/api/superadmin/tenants/1/sunat-config", "facturador.manage"},
 	{"PATCH", "/api/superadmin/tenants/1/sunat-env", "facturador.manage"},
 	{"POST", "/api/superadmin/tenants/1/sync-facturador", "facturador.manage"},
@@ -337,8 +339,8 @@ var protectedRoutesGrupo1 = []protectedRoute{
 }
 
 func TestProtectedRoutesGrupo1_Count(t *testing.T) {
-	if len(protectedRoutesGrupo1) != 14 {
-		t.Fatalf("protectedRoutesGrupo1 tiene %d entradas, esperado 14", len(protectedRoutesGrupo1))
+	if len(protectedRoutesGrupo1) != 15 {
+		t.Fatalf("protectedRoutesGrupo1 tiene %d entradas, esperado 15", len(protectedRoutesGrupo1))
 	}
 }
 

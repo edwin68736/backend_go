@@ -320,6 +320,39 @@ func (h *TenantHandler) SetRestaurantRecipesAPI(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"success": true})
 }
 
+// GET /api/superadmin/tenants/:id/weekly-notice-preview — ¿está activa la vista previa del aviso semanal?
+func (h *TenantHandler) GetWeeklyNoticePreviewAPI(c fiber.Ctx) error {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 32)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "ID inválido"})
+	}
+	until, err := h.svc.GetWeeklyNoticePreview(uint(id))
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(fiber.Map{"data": fiber.Map{"enabled": until != nil, "until": until}})
+}
+
+// PUT /api/superadmin/tenants/:id/weekly-notice-preview — activa (24 h) o apaga la vista previa del aviso semanal.
+// No cambia el aviso automático de los viernes.
+func (h *TenantHandler) SetWeeklyNoticePreviewAPI(c fiber.Ctx) error {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 32)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "ID inválido"})
+	}
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := c.Bind().JSON(&body); err != nil || body.Enabled == nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "enabled es requerido"})
+	}
+	until, err := h.svc.SetWeeklyNoticePreview(uint(id), *body.Enabled)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(fiber.Map{"success": true, "data": fiber.Map{"enabled": until != nil, "until": until}})
+}
+
 // POST /api/superadmin/tenants/:id/migrate — ejecuta migraciones del tenant (columnas/tablas nuevas).
 func (h *TenantHandler) MigrateAPI(c fiber.Ctx) error {
 	id, err := strconv.ParseUint(c.Params("id"), 10, 32)
