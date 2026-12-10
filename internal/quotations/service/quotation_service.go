@@ -251,8 +251,7 @@ func (s *QuotationService) List(params QuotationListParams) ([]database.TenantQu
 		q = q.Where("issue_date <= ?", params.To)
 	}
 	if params.Query != "" {
-		like := "%" + strings.TrimSpace(params.Query) + "%"
-		q = q.Where("number LIKE ? OR notes LIKE ?", like, like)
+		q = applyQuotationSearch(q, params.Query)
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
