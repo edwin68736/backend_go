@@ -43,6 +43,12 @@ func parsePaidAt(raw string) (time.Time, error) {
 		}
 	}
 	if d, err := time.ParseInLocation("2006-01-02", raw, limaLoc()); err == nil {
+		// Un cobro de HOY registrado antes del mediodía no puede quedar «en el
+		// futuro» por el mediodía convencional: se guarda con la hora actual.
+		now := time.Now()
+		if sameLimaDay(d, now) && noonLima(d).After(now) {
+			return now, nil
+		}
 		return noonLima(d), nil
 	}
 	return time.Time{}, invalid("fecha del cobro inválida")

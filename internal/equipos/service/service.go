@@ -54,6 +54,12 @@ func periodBounds(period string) (time.Time, time.Time, error) {
 func currentPeriod() string { return time.Now().In(limaLoc()).Format("2006-01") }
 
 // noonLima mediodía de la fecha de calendario `d` en Lima (evita cambios de día por zona horaria).
+func sameLimaDay(a, b time.Time) bool {
+	ay, am, ad := a.In(limaLoc()).Date()
+	by, bm, bd := b.In(limaLoc()).Date()
+	return ay == by && am == bm && ad == bd
+}
+
 func noonLima(d time.Time) time.Time {
 	y, m, day := d.Date()
 	return time.Date(y, m, day, 12, 0, 0, 0, limaLoc())
