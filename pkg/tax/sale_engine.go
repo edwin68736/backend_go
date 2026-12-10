@@ -6,6 +6,7 @@ import "tukifac/pkg/money"
 const (
 	AllowanceCodeLineDiscountAffectsIGV   = "00" // ítem, afecta base IGV
 	AllowanceCodeGlobalDiscountAffectsIGV = "02" // documento, afecta base IGV
+	AllowanceCodeGlobalDiscountNoIGVBase  = "03" // documento, NO afecta base IGV (factura sin gravadas)
 )
 
 // SaleLineInput entrada de una línea para el motor unificado de ventas.

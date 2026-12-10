@@ -168,6 +168,66 @@ func BuildGlobalInvoiceDiscounts(sale *database.TenantSale, items []database.Ten
 	}, 0
 }
 
+// ApplyGlobalDiscountWithoutGravadas corrige el armado de una FACTURA sin ninguna línea gravada
+// (solo inafecto 30 / exonerado 20 / exportación 40) que lleva descuento global.
+//
+// El código 02 («afecta la base del IGV») solo cuadra cuando hay base gravada: SUNAT compara la suma
+// de las líneas (pre-global) con el total de operaciones inafectas/exoneradas y rechaza con 3274 si
+// el total ya viene descontado (FF06-32 / FF06-16 de gotita). Aquí el descuento va con código 03
+// («no afecta la base»): las operaciones y el valor de venta quedan PRE-descuento (= suma de líneas)
+// y el descuento sale en AllowanceTotalAmount; PayableAmount sigue siendo sale.Total.
+//
+// No toca boletas ni documentos con alguna línea gravada. Devuelve true si aplicó el cambio.
+func ApplyGlobalDiscountWithoutGravadas(payload *facturador.InvoicePayload, sale *database.TenantSale, items []database.TenantSaleItem) bool {
+	if payload == nil || sale == nil || payload.TipoDoc != "01" {
+		return false
+	}
+	amount := round2(sale.GlobalDiscountAmount)
+	if amount <= 0 {
+		return false
+	}
+	var exo, inaf, exp float64
+	for _, it := range items {
+		aff := strings.TrimSpace(it.IgvAffectationType)
+		if aff == "" || tax.IsGravado(aff) {
+			return false
+		}
+		base := linePreGlobalBase(it)
+		switch aff {
+		case "20":
+			exo = round2(exo + base)
+		case "30":
+			inaf = round2(inaf + base)
+		case "40":
+			exp = round2(exp + base)
+		default:
+			return false // afectación no contemplada: no tocar
+		}
+	}
+	valorVenta := round2(exo + inaf + exp)
+	// Debe cuadrar: valor de venta − descuento = total cobrado (sin IGV al no haber gravadas).
+	if valorVenta <= 0 || abs2(valorVenta-amount-round2(sale.Total)) > 0.011 {
+		return false
+	}
+	payload.MtoOperExoneradas = exo
+	payload.MtoOperInafectas = inaf
+	payload.MtoOperExportacion = exp
+	payload.ValorVenta = valorVenta
+	payload.SubTotal = valorVenta
+	payload.Descuentos = []facturador.InvoiceCharge{
+		chargeFromAmounts(tax.AllowanceCodeGlobalDiscountNoIGVBase, valorVenta, amount),
+	}
+	payload.SumOtrosDescuentos = amount
+	return true
+}
+
+func abs2(v float64) float64 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
 func chargeFromAmounts(codTipo string, montoBase, monto float64) facturador.InvoiceCharge {
 	montoBase = round2(montoBase)
 	monto = round2(monto)

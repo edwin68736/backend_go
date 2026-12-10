@@ -365,6 +365,8 @@ func (s *BillingService) emitInvoiceDocument(saleID uint, companyCfg *database.T
 		Details:            details,
 		Legends:            legends,
 	}
+	// Factura sin líneas gravadas con descuento global: código 03 y totales pre-descuento (SUNAT 3274).
+	ApplyGlobalDiscountWithoutGravadas(payload, &sale, items)
 	applyServiceChargeToInvoicePayload(payload, &sale)
 	if fiscalEnrich, err := salecontext.LoadInvoiceEnrichment(s.db, saleID, sale.Total); err == nil && fiscalEnrich != nil {
 		salecontext.ApplyToInvoicePayload(payload, fiscalEnrich)

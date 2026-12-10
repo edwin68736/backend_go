@@ -360,3 +360,126 @@ func TestBuildInvoiceDetails_CantidadGrande_ValorUnitarioNoDescuadraElRecalculoS
 		t.Fatalf("descuadre SUNAT 3271 en el ítem 1 de la misma factura: diff=%v (>0.01)", diff2)
 	}
 }
+
+// --- Descuento global en factura SIN líneas gravadas (SUNAT 3274, gotita FF06-32 / FF06-16) ---
+
+// payloadAsBuilt arma el payload como billing_service (totales de ComputeInvoiceSunatTotals + descuento global 02)
+// antes del ajuste, para fijar qué gana en el payload final.
+func payloadAsBuilt(tipoDoc string, sale *database.TenantSale, items []database.TenantSaleItem) *facturador.InvoicePayload {
+	tot := ComputeInvoiceSunatTotals(items, sale.Total)
+	desc, sum := BuildGlobalInvoiceDiscounts(sale, items)
+	return &facturador.InvoicePayload{
+		TipoDoc:            tipoDoc,
+		MtoOperGravadas:    tot.MtoOperGravadas,
+		MtoOperExoneradas:  tot.MtoOperExoneradas,
+		MtoOperInafectas:   tot.MtoOperInafectas,
+		MtoOperExportacion: tot.MtoOperExportacion,
+		MtoIGV:             tot.MtoIGV,
+		ValorVenta:         tot.ValorVenta,
+		SubTotal:           tot.MtoImpVenta,
+		MtoImpVenta:        tot.MtoImpVenta,
+		Descuentos:         desc,
+		SumOtrosDescuentos: sum,
+	}
+}
+
+// FF06-32: 329 × S/5 inafecto = 1645, descuento global 10% (164.50), total 1480.50.
+func ff0632() (*database.TenantSale, []database.TenantSaleItem) {
+	sale := &database.TenantSale{GlobalDiscountAmount: 164.5, Total: 1480.5, Subtotal: 1480.5}
+	items := []database.TenantSaleItem{{
+		Code: "P1", Description: "BIDON 20 L", Unit: "NIU", Quantity: 329,
+		IgvAffectationType: "30", Subtotal: 1480.5, Total: 1480.5, GlobalDiscountSubtotal: 164.5,
+	}}
+	return sale, items
+}
+
+func TestGlobalDiscountWithoutGravadas_FacturaInafecta(t *testing.T) {
+	sale, items := ff0632()
+	p := payloadAsBuilt("01", sale, items)
+	if p.MtoOperInafectas != 1480.5 || p.Descuentos[0].CodTipo != "02" {
+		t.Fatalf("precondición (comportamiento previo que SUNAT rechaza): inaf=%v cod=%s", p.MtoOperInafectas, p.Descuentos[0].CodTipo)
+	}
+	if !ApplyGlobalDiscountWithoutGravadas(p, sale, items) {
+		t.Fatal("debía aplicar el ajuste")
+	}
+	// Línea = 1645 (pre-global); operaciones inafectas debe ser igual a la suma de líneas.
+	details, err := BuildInvoiceDetailsFromSaleItems(items, 18, testNormUnit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sumLines float64
+	for _, d := range details {
+		sumLines += d.MtoValorVenta
+	}
+	if round2(sumLines) != 1645 || p.MtoOperInafectas != round2(sumLines) {
+		t.Fatalf("inafectas=%v debe == suma de líneas %v (3274)", p.MtoOperInafectas, sumLines)
+	}
+	if p.ValorVenta != 1645 || p.SubTotal != 1645 || p.MtoImpVenta != 1480.5 || p.MtoIGV != 0 || p.MtoOperGravadas != 0 {
+		t.Fatalf("totales: valorVenta=%v subTotal=%v impVenta=%v igv=%v grav=%v", p.ValorVenta, p.SubTotal, p.MtoImpVenta, p.MtoIGV, p.MtoOperGravadas)
+	}
+	if len(p.Descuentos) != 1 || p.Descuentos[0].CodTipo != tax.AllowanceCodeGlobalDiscountNoIGVBase ||
+		p.Descuentos[0].Monto != 164.5 || p.Descuentos[0].MontoBase != 1645 || p.SumOtrosDescuentos != 164.5 {
+		t.Fatalf("descuento: %+v sum=%v", p.Descuentos, p.SumOtrosDescuentos)
+	}
+	// valorVenta − descuento = importe a pagar.
+	if round2(p.ValorVenta-p.SumOtrosDescuentos) != p.MtoImpVenta {
+		t.Fatal("valorVenta − descuento ≠ mtoImpVenta")
+	}
+}
+
+func TestGlobalDiscountWithoutGravadas_ExoneradaYMixtaInafectaExonerada(t *testing.T) {
+	sale := &database.TenantSale{GlobalDiscountAmount: 30, Total: 270}
+	items := []database.TenantSaleItem{
+		{Code: "A", Description: "A", Quantity: 1, IgvAffectationType: "20", Subtotal: 90, GlobalDiscountSubtotal: 10},
+		{Code: "B", Description: "B", Quantity: 1, IgvAffectationType: "30", Subtotal: 180, GlobalDiscountSubtotal: 20},
+	}
+	p := payloadAsBuilt("01", sale, items)
+	if !ApplyGlobalDiscountWithoutGravadas(p, sale, items) {
+		t.Fatal("debía aplicar")
+	}
+	if p.MtoOperExoneradas != 100 || p.MtoOperInafectas != 200 || p.ValorVenta != 300 || p.MtoImpVenta != 270 {
+		t.Fatalf("exo=%v inaf=%v vv=%v imp=%v", p.MtoOperExoneradas, p.MtoOperInafectas, p.ValorVenta, p.MtoImpVenta)
+	}
+}
+
+func TestGlobalDiscountWithoutGravadas_NoTocaGravadasBoletasNiSinDescuento(t *testing.T) {
+	// Gravada: queda con 02 y totales post-global.
+	sale := &database.TenantSale{GlobalDiscountAmount: 10, Total: 106.2}
+	items := []database.TenantSaleItem{{Code: "G", Description: "G", Quantity: 1, IgvAffectationType: "10", TaxRate: 18,
+		Subtotal: 90, TaxAmount: 16.2, Total: 106.2, GlobalDiscountSubtotal: 10}}
+	p := payloadAsBuilt("01", sale, items)
+	before := *p
+	if ApplyGlobalDiscountWithoutGravadas(p, sale, items) || p.Descuentos[0].CodTipo != "02" || p.ValorVenta != before.ValorVenta {
+		t.Fatal("factura gravada no debe cambiar")
+	}
+	// Mixta gravada + inafecta: no cambia (comportamiento previo).
+	sale2 := &database.TenantSale{GlobalDiscountAmount: 20, Total: 196.2}
+	items2 := []database.TenantSaleItem{
+		{Code: "G", Description: "G", Quantity: 1, IgvAffectationType: "10", TaxRate: 18, Subtotal: 90, TaxAmount: 16.2, GlobalDiscountSubtotal: 10},
+		{Code: "I", Description: "I", Quantity: 1, IgvAffectationType: "30", Subtotal: 90, GlobalDiscountSubtotal: 10},
+	}
+	p2 := payloadAsBuilt("01", sale2, items2)
+	if ApplyGlobalDiscountWithoutGravadas(p2, sale2, items2) || p2.Descuentos[0].CodTipo != "02" {
+		t.Fatal("factura mixta no debe cambiar")
+	}
+	// Boleta inafecta: no cambia.
+	s3, i3 := ff0632()
+	p3 := payloadAsBuilt("03", s3, i3)
+	if ApplyGlobalDiscountWithoutGravadas(p3, s3, i3) || p3.Descuentos[0].CodTipo != "02" || p3.MtoOperInafectas != 1480.5 {
+		t.Fatal("boleta no debe cambiar")
+	}
+	// Sin descuento global: nada.
+	s4, i4 := ff0632()
+	s4.GlobalDiscountAmount = 0
+	p4 := payloadAsBuilt("01", s4, i4)
+	if ApplyGlobalDiscountWithoutGravadas(p4, s4, i4) || len(p4.Descuentos) != 0 {
+		t.Fatal("sin descuento no debe cambiar")
+	}
+	// Totales que no cuadran: no se toca (defensa).
+	s5, i5 := ff0632()
+	s5.Total = 999
+	p5 := payloadAsBuilt("01", s5, i5)
+	if ApplyGlobalDiscountWithoutGravadas(p5, s5, i5) {
+		t.Fatal("totales que no cuadran no deben ajustarse")
+	}
+}
