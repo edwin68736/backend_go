@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -498,6 +499,53 @@ func (s *ProductService) ListReport(params ProductListParams) ([]ProductReportIt
 		return nil, 0, err
 	}
 	return s.enrichReport(products, params.BranchID), total, nil
+}
+
+// ProductReportTotals totales del reporte de productos sobre TODO el filtro (sin paginar): lo mismo que
+// la fila TOTALES del Excel/PDF.
+type ProductReportTotals struct {
+	Products int64 `json:"products"`
+	// CostTotal y ProfitTotal suman solo productos que llevan inventario (stock negativo no suma valor),
+	// igual que cada fila del reporte. El handler los omite a quien no puede ver costos.
+	CostTotal   float64 `json:"cost_total"`
+	ProfitTotal float64 `json:"profit_total"`
+}
+
+const reportTotalsBatch = 500
+
+// ReportTotals suma el reporte completo del filtro. Reutiliza enrichReport por lotes para que coincida
+// exactamente con lo que muestran las filas (stock por sucursal/presentaciones, precio por sucursal).
+func (s *ProductService) ReportTotals(params ProductListParams) (*ProductReportTotals, error) {
+	params.Limit, params.Offset = 0, 0
+	var ids []uint
+	if err := s.buildListQuery(params).Pluck("tenant_products.id", &ids).Error; err != nil {
+		return nil, err
+	}
+	out := &ProductReportTotals{Products: int64(len(ids))}
+	for start := 0; start < len(ids); start += reportTotalsBatch {
+		end := start + reportTotalsBatch
+		if end > len(ids) {
+			end = len(ids)
+		}
+		var products []database.TenantProduct
+		if err := s.db.Where("id IN ?", ids[start:end]).Find(&products).Error; err != nil {
+			return nil, err
+		}
+		for _, r := range s.enrichReport(products, params.BranchID) {
+			if !r.ManageStock {
+				continue
+			}
+			qty := r.StockTotal
+			if qty < 0 {
+				qty = 0
+			}
+			out.CostTotal += r.PurchasePrice * qty
+			out.ProfitTotal += (r.SalePrice - r.PurchasePrice) * qty
+		}
+	}
+	out.CostTotal = math.Round(out.CostTotal*100) / 100
+	out.ProfitTotal = math.Round(out.ProfitTotal*100) / 100
+	return out, nil
 }
 
 func (s *ProductService) enrichReport(products []database.TenantProduct, branchID uint) []ProductReportItem {

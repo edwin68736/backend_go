@@ -708,7 +708,22 @@ func (h *ProductHandler) SearchAPI(c fiber.Ctx) error {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 		}
 		if perPage > 0 {
-			return c.JSON(fiber.Map{"data": items, "total": total})
+			resp := fiber.Map{"data": items, "total": total}
+			// Totales de TODO el filtro (no de la página), como la fila TOTALES del Excel. Costo y ganancia
+			// solo para quien puede ver costos: StripProductCost no los cubre (no se llaman purchase_price).
+			if c.Query("totals") == "1" || c.Query("totals") == "true" {
+				tot, err := svc.ReportTotals(params)
+				if err != nil {
+					return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+				}
+				t := fiber.Map{"products": tot.Products}
+				if middleware.CanViewProductCost(c) {
+					t["cost_total"] = tot.CostTotal
+					t["profit_total"] = tot.ProfitTotal
+				}
+				resp["totals"] = t
+			}
+			return c.JSON(resp)
 		}
 		return c.JSON(fiber.Map{"data": items})
 	}
