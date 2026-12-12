@@ -65,12 +65,13 @@ func BuildPrintDataForQuotation(db *gorm.DB, quotationID uint) (*salessvc.PrintD
 	if q.ContactID != nil && *q.ContactID > 0 {
 		var contact database.TenantContact
 		if db.First(&contact, *q.ContactID).Error == nil {
-			addr, _ := database.NormalizeTenantContactAddressUbigeo(contact.Address, contact.Ubigeo)
+			addr, ubi := database.NormalizeTenantContactAddressUbigeo(contact.Address, contact.Ubigeo)
 			pd.Client = &salessvc.PrintClient{
 				DocType:      contact.DocType,
 				DocNumber:    contact.DocNumber,
 				BusinessName: contact.BusinessName,
 				Address:      addr,
+				Location:     database.UbigeoLabel(db, ubi),
 				Email:        strings.TrimSpace(contact.Email),
 			}
 		}
@@ -86,6 +87,7 @@ func BuildPrintDataForQuotation(db *gorm.DB, quotationID uint) (*salessvc.PrintD
 			BusinessName:    company.BusinessName,
 			TradeName:       company.TradeName,
 			Address:         company.Address,
+			Location:        database.UbigeoLabel(db, company.Ubigeo),
 			Phone:           strings.TrimSpace(company.Phone),
 			Email:           strings.TrimSpace(company.Email),
 			Website:         strings.TrimSpace(company.Website),
@@ -117,6 +119,7 @@ func BuildPrintDataForQuotation(db *gorm.DB, quotationID uint) (*salessvc.PrintD
 		pd.Branch = salessvc.PrintBranch{Name: branch.Name, Address: branch.Address}
 		if addr := strings.TrimSpace(branch.Address); addr != "" {
 			pd.Company.Address = addr
+			pd.Company.Location = "" // la sucursal no tiene ubigeo propio
 		}
 		if ph := strings.TrimSpace(branch.Phone); ph != "" {
 			pd.Company.Phone = ph

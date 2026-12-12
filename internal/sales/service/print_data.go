@@ -225,8 +225,10 @@ type PrintClient struct {
 	DocNumber    string `json:"doc_number"`
 	BusinessName string `json:"business_name"`
 	Address      string `json:"address,omitempty"`
-	Email        string `json:"email,omitempty"`
-	Phone        string `json:"phone,omitempty"`
+	// Location: «Departamento - Distrito» del ubigeo del cliente, para imprimirlo después de la dirección (vacío = sin dato).
+	Location string `json:"location,omitempty"`
+	Email    string `json:"email,omitempty"`
+	Phone    string `json:"phone,omitempty"`
 }
 
 type PrintCompany struct {
@@ -234,6 +236,9 @@ type PrintCompany struct {
 	BusinessName    string `json:"business_name"`
 	TradeName       string `json:"trade_name,omitempty"`
 	Address         string `json:"address,omitempty"`
+	// Location: «Departamento - Distrito» del domicilio fiscal de la empresa. Solo se llena cuando la dirección impresa es la
+	// de la empresa (la sucursal no tiene ubigeo propio: con dirección de sucursal queda vacío).
+	Location        string `json:"location,omitempty"`
 	Phone           string `json:"phone,omitempty"`
 	Email           string `json:"email,omitempty"`
 	Website         string `json:"website,omitempty"`
@@ -399,16 +404,18 @@ func BuildPrintData(db *gorm.DB, sale *database.TenantSale, items []database.Ten
 		var contact database.TenantContact
 		// Unscoped: un contacto eliminado después de emitir sigue siendo el cliente de ese comprobante.
 		if db.Unscoped().First(&contact, *sale.ContactID).Error == nil {
-			addr, _ := database.NormalizeTenantContactAddressUbigeo(contact.Address, contact.Ubigeo)
+			addr, ubi := database.NormalizeTenantContactAddressUbigeo(contact.Address, contact.Ubigeo)
 			// Dirección elegida al vender, congelada en la venta (V203); las ventas anteriores usan la del contacto.
 			if row := database.LoadSaleClientAddress(db, sale.ID, contact.ID); row != nil {
 				addr = strings.TrimSpace(row.Address)
+				ubi = strings.TrimSpace(row.Ubigeo)
 			}
 			pd.Client = &PrintClient{
 				DocType:      contact.DocType,
 				DocNumber:    contact.DocNumber,
 				BusinessName: contact.BusinessName,
 				Address:      addr,
+				Location:     database.UbigeoLabel(db, ubi),
 				Email:        strings.TrimSpace(contact.Email),
 			}
 		}
@@ -426,6 +433,7 @@ func BuildPrintData(db *gorm.DB, sale *database.TenantSale, items []database.Ten
 			BusinessName:    company.BusinessName,
 			TradeName:       company.TradeName,
 			Address:         company.Address,
+			Location:        database.UbigeoLabel(db, company.Ubigeo),
 			Phone:           strings.TrimSpace(company.Phone),
 			Email:           strings.TrimSpace(company.Email),
 			Website:         strings.TrimSpace(company.Website),
@@ -476,6 +484,7 @@ func BuildPrintData(db *gorm.DB, sale *database.TenantSale, items []database.Ten
 		pd.Branch = PrintBranch{Name: branch.Name, Address: branch.Address}
 		if addr := strings.TrimSpace(branch.Address); addr != "" {
 			pd.Company.Address = addr
+			pd.Company.Location = "" // la sucursal no tiene ubigeo propio: el de la empresa no describe esta dirección
 		}
 		// Teléfono: el de la sucursal si tiene uno propio (igual que dirección y logo); si no, el de la empresa.
 		if ph := strings.TrimSpace(branch.Phone); ph != "" {

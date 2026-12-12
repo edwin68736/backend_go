@@ -25,6 +25,7 @@ type PrintCompanyIdentity struct {
 	BusinessName     string `json:"business_name"`
 	TradeName        string `json:"trade_name,omitempty"`
 	Address          string `json:"address,omitempty"`
+	Location         string `json:"location,omitempty"`
 	Phone            string `json:"phone,omitempty"`
 	Email            string `json:"email,omitempty"`
 	Website          string `json:"website,omitempty"`
@@ -54,6 +55,7 @@ func snapshotFromPrintData(pd *PrintData) *PrintSnapshot {
 			BusinessName:     pd.Company.BusinessName,
 			TradeName:        pd.Company.TradeName,
 			Address:          pd.Company.Address,
+			Location:         pd.Company.Location,
 			Phone:            pd.Company.Phone,
 			Email:            pd.Company.Email,
 			Website:          pd.Company.Website,
@@ -86,6 +88,7 @@ func applySnapshot(db *gorm.DB, pd *PrintData, s *PrintSnapshot) {
 	pd.Company.BusinessName = s.Company.BusinessName
 	pd.Company.TradeName = s.Company.TradeName
 	pd.Company.Address = s.Company.Address
+	pd.Company.Location = s.Company.Location // congelado con la dirección: un documento anterior a este dato no lo muestra
 	pd.Company.Phone = s.Company.Phone
 	pd.Company.Email = s.Company.Email
 	pd.Company.Website = s.Company.Website
@@ -194,16 +197,18 @@ func BuildPurchaseSnapshot(db *gorm.DB, p *database.TenantPurchase) *PrintSnapsh
 		var contact database.TenantContact
 		// Unscoped: un proveedor eliminado después sigue siendo el de esa compra.
 		if db.Unscoped().First(&contact, *p.ContactID).Error == nil {
-			addr, _ := database.NormalizeTenantContactAddressUbigeo(contact.Address, contact.Ubigeo)
+			addr, ubi := database.NormalizeTenantContactAddressUbigeo(contact.Address, contact.Ubigeo)
 			// Dirección del proveedor elegida al registrar la compra (congelada); las anteriores a V204 usan la del contacto.
 			if row := database.LoadDocumentAddress(db, database.DocAddressPurchase, p.ID, contact.ID); row != nil {
 				addr = strings.TrimSpace(row.Address)
+				ubi = strings.TrimSpace(row.Ubigeo)
 			}
 			pd.Client = &PrintClient{
 				DocType:      contact.DocType,
 				DocNumber:    contact.DocNumber,
 				BusinessName: contact.BusinessName,
 				Address:      addr,
+				Location:     database.UbigeoLabel(db, ubi),
 				Email:        strings.TrimSpace(contact.Email),
 				Phone:        strings.TrimSpace(contact.Phone),
 			}

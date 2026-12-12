@@ -77,6 +77,7 @@ func BuildPrintDataForOrder(db *gorm.DB, orderID uint) (*salessvc.PrintData, err
 			BusinessName:    company.BusinessName,
 			TradeName:       company.TradeName,
 			Address:         company.Address,
+			Location:        database.UbigeoLabel(db, company.Ubigeo),
 			Phone:           strings.TrimSpace(company.Phone),
 			Email:           strings.TrimSpace(company.Email),
 			Website:         strings.TrimSpace(company.Website),
@@ -105,6 +106,7 @@ func BuildPrintDataForOrder(db *gorm.DB, orderID uint) (*salessvc.PrintData, err
 			pd.Branch = salessvc.PrintBranch{Name: branch.Name, Address: branch.Address}
 			if addr := strings.TrimSpace(branch.Address); addr != "" {
 				pd.Company.Address = addr
+				pd.Company.Location = "" // la sucursal no tiene ubigeo propio
 			}
 			if ph := strings.TrimSpace(branch.Phone); ph != "" {
 				pd.Company.Phone = ph
