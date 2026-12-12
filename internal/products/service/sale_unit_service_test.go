@@ -529,3 +529,32 @@ func TestSaleUnit_NotFoundMessage_DoesNotLeakExistence(t *testing.T) {
 		t.Errorf("mensajes inesperados: %v / %v", errNonExistent, errWrongProduct)
 	}
 }
+
+// Servicios: no admiten unidades de venta nuevas (caso real: «caja x 12» BX en servicios de cerveza delivery),
+// pero las que ya existen se pueden seguir editando.
+func TestSaleUnit_ServicioNoAdmiteUnidadesNuevasPeroLasExistentesSeRespetan(t *testing.T) {
+	db := setupProductServiceTestDB(t)
+	svc := NewProductService(db)
+	p := database.TenantProduct{Code: "SRV1", Name: "Delivery", Type: "service", Unit: "ZZ", SalePrice: 10, Active: true}
+	if err := db.Create(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+	unitID := newSaleUnitTestUnit(t, db)
+	_, err := svc.CreateSaleUnit(p.ID, SaleUnitInput{Name: "Caja x 12", UnitID: &unitID, ConversionFactor: 12, Price1: 70})
+	if err == nil || !strings.Contains(err.Error(), "servicio no admite unidades de venta") {
+		t.Fatalf("debía rechazar la unidad de venta en un servicio, got %v", err)
+	}
+	// Un producto sí las admite (misma entrada).
+	prod := newSaleUnitTestProduct(t, db)
+	if _, err := svc.CreateSaleUnit(prod.ID, SaleUnitInput{Name: "Caja x 12", UnitID: &unitID, ConversionFactor: 12, Price1: 70}); err != nil {
+		t.Fatalf("un producto debe admitir unidades de venta: %v", err)
+	}
+	// Existente en un servicio (dato anterior a la regla): se puede editar.
+	legacy := database.TenantProductSaleUnit{ProductID: p.ID, Name: "caja", UnitID: &unitID, Unit: "BX", ConversionFactor: 12, Price1: 70, Active: true}
+	if err := db.Create(&legacy).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateSaleUnit(p.ID, legacy.ID, SaleUnitInput{Name: "caja x 12", UnitID: &unitID, ConversionFactor: 12, Price1: 75}); err != nil {
+		t.Fatalf("la unidad existente de un servicio debe poder editarse: %v", err)
+	}
+}

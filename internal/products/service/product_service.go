@@ -1898,11 +1898,21 @@ func (s *ProductService) GetSaleUnit(productID, id uint) (*database.TenantProduc
 	return &u, nil
 }
 
+var (
+	errServiceNoSaleUnits  = errors.New("un servicio no admite unidades de venta (su unidad es siempre ZZ); usa presentaciones para ofrecer variantes")
+	errServiceNoAttributes = errors.New("un servicio no admite atributos; usa la descripción o las presentaciones")
+)
+
 // CreateSaleUnit crea una unidad de venta para un producto existente del tenant.
 func (s *ProductService) CreateSaleUnit(productID uint, in SaleUnitInput) (*database.TenantProductSaleUnit, error) {
 	var product database.TenantProduct
 	if err := s.db.First(&product, productID).Error; err != nil {
 		return nil, errors.New("producto no encontrado")
+	}
+	// Un servicio es siempre ZZ: una unidad de venta («Caja x 12», BX) mandaría al comprobante una unidad
+	// que no es de servicio. Las que ya existen se respetan (editar/borrar); solo se impide crear nuevas.
+	if strings.EqualFold(strings.TrimSpace(product.Type), "service") {
+		return nil, errServiceNoSaleUnits
 	}
 	// Presentaciones y unidades de venta no se combinan en una línea: con unidades activas el POS
 	// oculta las presentaciones, así que el producto dejaría de ofrecerlas.
@@ -2389,6 +2399,11 @@ func (s *ProductService) CreateProductAttribute(productID uint, in ProductAttrib
 	var product database.TenantProduct
 	if err := s.db.First(&product, productID).Error; err != nil {
 		return nil, errors.New("producto no encontrado")
+	}
+	// Los atributos describen características físicas («Color: Rojo»); no aplican a un servicio
+	// (en producción ningún servicio los usa). Para variantes de un servicio están las presentaciones.
+	if strings.EqualFold(strings.TrimSpace(product.Type), "service") {
+		return nil, errServiceNoAttributes
 	}
 	name, value, err := validateProductAttributeInput(in)
 	if err != nil {

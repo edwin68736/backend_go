@@ -247,3 +247,16 @@ func TestProductAttribute_DoesNotChangeAnyPrice(t *testing.T) {
 		t.Errorf("BranchPrice cambió o desapareció: %v, %+v", err, bp)
 	}
 }
+
+func TestProductAttribute_ServicioNoAdmiteAtributos(t *testing.T) {
+	db := setupProductServiceTestDB(t)
+	svc := NewProductService(db)
+	p := database.TenantProduct{Code: "SRV1", Name: "Corte", Type: "service", Unit: "ZZ", SalePrice: 20, Active: true}
+	if err := db.Create(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateProductAttribute(p.ID, ProductAttributeInput{Name: "Color", Value: "Rojo"}); err == nil ||
+		!strings.Contains(err.Error(), "servicio no admite atributos") {
+		t.Fatalf("debía rechazar el atributo en un servicio, got %v", err)
+	}
+}
