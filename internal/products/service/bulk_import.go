@@ -447,6 +447,13 @@ func (s *ProductService) bulkImport(items []BulkImportItem, opts bulkImportRunOp
 				}
 				onCommit = cb
 			}
+			// Producto NUEVO con control de stock disponible en "todas" (columna vacía o «todas»): sin una fila de stock
+			// en cada sucursal solo se vería en la del import (ver buildListQuery). Se crean en 0, sin kardex.
+			if isNewProduct && manageStock && !isRestaurant && (!setBranches || len(branchIDs) == 0) {
+				if err := ensureStockRowsInAllBranches(tx, inv, productID); err != nil {
+					return err
+				}
+			}
 			if manageStock && opts.BranchID > 0 {
 				return inv.EnsureProductBranchLink(productID, opts.BranchID)
 			}
@@ -628,4 +635,19 @@ func (s *ProductService) resolveImportBranches(raw *string, cache *map[string]ui
 		return nil, false, nil
 	}
 	return ids, true, nil
+}
+
+// ensureStockRowsInAllBranches crea la fila de stock en 0 del producto en cada sucursal activa que aún no la tenga
+// (no genera movimientos de kardex): así un producto importado «para todas» queda visible en todas.
+func ensureStockRowsInAllBranches(tx *gorm.DB, inv *invsvc.InventoryService, productID uint) error {
+	var ids []uint
+	if err := tx.Model(&database.TenantBranch{}).Where("active = ?", true).Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := inv.EnsureProductBranchLink(productID, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }

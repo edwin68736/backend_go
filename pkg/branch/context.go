@@ -145,6 +145,24 @@ func ResolveWriteBranchID(c fiber.Ctx, requested uint) (uint, error) {
 	return 0, errors.New("la operación debe registrarse en la sucursal activa; cambie de sucursal para operar en otra")
 }
 
+// ResolveImportBranchID sucursal destino de una importación masiva de productos. A diferencia de ResolveWriteBranchID
+// NO exige que sea la sucursal activa de la sesión: basta con que el usuario tenga acceso a ella (asignada, o todas si
+// ve todo), porque el selector del modal de importación ofrece exactamente las sucursales del usuario. Sin branch_id
+// usa la activa. Nunca acepta una sucursal a la que el usuario no accede.
+func ResolveImportBranchID(c fiber.Ctx, requested uint) (uint, error) {
+	if requested == 0 {
+		active := ActiveBranchID(c)
+		if active == 0 {
+			return 0, errors.New("seleccione la sucursal destino de la importación")
+		}
+		return active, nil
+	}
+	if !CanAccessBranch(c, requested) {
+		return 0, errors.New("no tiene acceso a la sucursal seleccionada")
+	}
+	return requested, nil
+}
+
 // ResolveReadBranchFilter para listados: 0 = activa; se acepta otra solo si el usuario puede acceder a ella.
 // Nunca devuelve 0 ("todas"): sin sucursal resuelta devuelve NoBranchFilter (fail-closed).
 func ResolveReadBranchFilter(c fiber.Ctx, requested uint) uint {

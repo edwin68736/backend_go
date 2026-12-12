@@ -140,3 +140,31 @@ func TestResolveWriteBranchIDAdminMustUseActive(t *testing.T) {
 		t.Errorf("sin sucursal activa no se escribe: %s", got)
 	}
 }
+
+func TestResolveImportBranchID(t *testing.T) {
+	cases := []struct {
+		name string
+		s    ctxSetup
+		req  uint
+		want string
+	}{
+		{"sin pedir usa la activa", ctxSetup{active: 1, allowed: []uint{1, 2}}, 0, "1"},
+		{"asignada no activa se acepta", ctxSetup{active: 1, allowed: []uint{1, 2}}, 2, "2"},
+		{"no asignada se rechaza", ctxSetup{active: 1, allowed: []uint{1}}, 3, "err"},
+		{"admin ve todas", ctxSetup{active: 1, viewAll: true}, 3, "3"},
+		{"sin activa pero asignada", ctxSetup{active: 0, allowed: []uint{2}}, 2, "2"},
+		{"sin activa y sin pedir", ctxSetup{active: 0}, 0, "err"},
+	}
+	for _, tc := range cases {
+		got := run(t, tc.s, func(c fiber.Ctx) string {
+			id, err := ResolveImportBranchID(c, tc.req)
+			if err != nil {
+				return "err"
+			}
+			return u(id)
+		})
+		if got != tc.want {
+			t.Errorf("%s: got %s want %s", tc.name, got, tc.want)
+		}
+	}
+}

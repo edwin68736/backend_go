@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"tukifac/internal/products/service"
 	"tukifac/pkg/branch"
 	"tukifac/pkg/database"
@@ -58,7 +59,7 @@ func (h *ProductHandler) BulkImportCatalogAPI(c fiber.Ctx) error {
 	if err := c.Bind().JSON(&body); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "JSON inválido"})
 	}
-	branchID, err := branch.ResolveWriteBranchID(c, body.BranchID)
+	branchID, err := importBranchID(c, body.BranchID)
 	if err != nil {
 		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": err.Error(), "code": branch.CodeBranchForbidden})
 	}
@@ -130,6 +131,24 @@ func (h *ProductHandler) BulkUpdatePricesAPI(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"success": true, "data": res})
 }
 
+// importBranchID sucursal destino de las importaciones de catálogo: la elegida en el selector si el usuario tiene acceso
+// a ella (no hace falta que sea la activa de la sesión). Las de restaurante (platos de la carta Tukichef) siguen
+// exigiendo la sucursal activa. La sucursal debe existir y estar activa.
+func importBranchID(c fiber.Ctx, requested uint, restaurant ...bool) (uint, error) {
+	if len(restaurant) > 0 && restaurant[0] {
+		return branch.ResolveWriteBranchID(c, requested)
+	}
+	id, err := branch.ResolveImportBranchID(c, requested)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	if err := db(c).Model(&database.TenantBranch{}).Where("id = ? AND active = ?", id, true).Count(&n).Error; err != nil || n == 0 {
+		return 0, errors.New("la sucursal seleccionada no existe o está inactiva")
+	}
+	return id, nil
+}
+
 func costIfAllowed(allowed bool, v *float64) *float64 {
 	if !allowed {
 		return nil
@@ -161,7 +180,7 @@ func (h *ProductHandler) bulkImportAdvanced(c fiber.Ctx, restaurant bool) error 
 	if err := c.Bind().JSON(&body); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "JSON inválido"})
 	}
-	branchID, err := branch.ResolveWriteBranchID(c, body.BranchID)
+	branchID, err := importBranchID(c, body.BranchID, restaurant)
 	if err != nil {
 		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": err.Error(), "code": branch.CodeBranchForbidden})
 	}

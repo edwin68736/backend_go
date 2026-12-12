@@ -201,3 +201,105 @@ func TestBulkImportCatalog_BrandNameFindOrCreate(t *testing.T) {
 		t.Fatalf("marca no debía perderse al actualizar sin brand_name: %+v", p1.BrandID)
 	}
 }
+
+// Fase 2: un producto nuevo con stock y sin columna «sucursales» (= todas) queda con fila de stock en 0 en CADA sucursal
+// activa, para verse en todas; el stock real y el kardex solo están en la sucursal del import.
+func TestBulkImportCatalog_NewStockProductGetsZeroRowsInAllBranches(t *testing.T) {
+	db := setupProductServiceTestDB(t)
+	if err := db.AutoMigrate(&database.TenantBranch{}, &database.TenantProductStock{}, &database.TenantStockMovement{}, &database.TenantInventoryOperationType{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.SeedInventoryOperationTypes(db); err != nil {
+		t.Fatal(err)
+	}
+	b1 := database.TenantBranch{Name: "Principal", Active: true, IsMain: true}
+	b2 := database.TenantBranch{Name: "Norte", Active: true}
+	if err := db.Create(&b1).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&b2).Error; err != nil {
+		t.Fatal(err)
+	}
+	b3 := database.TenantBranch{Name: "Cerrada", Active: true}
+	if err := db.Create(&b3).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&b3).Update("active", false).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Importa a Norte (no es la principal).
+	res, err := NewProductService(db).BulkImportCatalog([]BulkImportItem{
+		{RowNumber: 2, Name: "Con stock", Code: "T-ALL", SalePrice: 5, ManageStock: true, InitialStock: 9},
+	}, b2.ID, 1)
+	if err != nil || res.Created != 1 || len(res.Failed) != 0 {
+		t.Fatalf("import: %+v %v", res, err)
+	}
+	var p database.TenantProduct
+	if err := db.Where("code = ?", "T-ALL").First(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+	qty := func(b uint) (float64, bool) {
+		var st database.TenantProductStock
+		if err := db.Where("product_id = ? AND branch_id = ?", p.ID, b).First(&st).Error; err != nil {
+			return 0, false
+		}
+		return st.Quantity, true
+	}
+	if q, ok := qty(b2.ID); !ok || q != 9 {
+		t.Fatalf("Norte: got %v ok=%v, want 9", q, ok)
+	}
+	if q, ok := qty(b1.ID); !ok || q != 0 {
+		t.Fatalf("Principal debía tener fila en 0: got %v ok=%v", q, ok)
+	}
+	if _, ok := qty(b3.ID); ok {
+		t.Fatalf("la sucursal inactiva no debe recibir fila")
+	}
+	var moves int64
+	db.Model(&database.TenantStockMovement{}).Where("product_id = ?", p.ID).Count(&moves)
+	if moves != 1 {
+		t.Fatalf("kardex: got %d movimientos, want 1 (solo el de la sucursal del import)", moves)
+	}
+
+	// Reimportar el producto existente no crea filas nuevas ni toca otras sucursales.
+	b4 := database.TenantBranch{Name: "Nueva", Active: true}
+	if err := db.Create(&b4).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewProductService(db).BulkImportCatalog([]BulkImportItem{
+		{RowNumber: 2, Name: "Con stock", Code: "T-ALL", SalePrice: 5, ManageStock: true, InitialStock: 3},
+	}, b2.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := qty(b4.ID); ok {
+		t.Fatalf("un producto existente no debe recibir filas en otras sucursales")
+	}
+}
+
+// Con lista explícita de sucursales no se crean filas en las demás (manda la asignación).
+func TestBulkImportCatalog_ExplicitBranchesNoExtraRows(t *testing.T) {
+	db := setupProductServiceTestDB(t)
+	if err := db.AutoMigrate(&database.TenantBranch{}, &database.TenantProductStock{}, &database.TenantStockMovement{}, &database.TenantInventoryOperationType{}, &database.TenantProductBranch{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.SeedInventoryOperationTypes(db); err != nil {
+		t.Fatal(err)
+	}
+	b1 := database.TenantBranch{Name: "Principal", Active: true, IsMain: true}
+	b2 := database.TenantBranch{Name: "Norte", Active: true}
+	db.Create(&b1)
+	db.Create(&b2)
+	names := "Norte"
+	if _, err := NewProductService(db).BulkImportCatalog([]BulkImportItem{
+		{RowNumber: 2, Name: "Solo norte", Code: "T-N", SalePrice: 5, ManageStock: true, InitialStock: 2, BranchNames: &names},
+	}, b2.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	var p database.TenantProduct
+	db.Where("code = ?", "T-N").First(&p)
+	var n int64
+	db.Model(&database.TenantProductStock{}).Where("product_id = ? AND branch_id = ?", p.ID, b1.ID).Count(&n)
+	if n != 0 {
+		t.Fatalf("no debía crear fila en Principal")
+	}
+}
