@@ -427,6 +427,21 @@ func (s *CompanyService) UpdateBranch(id uint, name, address, phone, fiscalDomic
 	})
 }
 
+// SetBranchUbigeo guarda el distrito (6 dígitos) de la dirección de la sucursal; vacío lo quita. Debe existir en el catálogo.
+func (s *CompanyService) SetBranchUbigeo(id uint, ubigeo string) error {
+	ubigeo = strings.TrimSpace(ubigeo)
+	if ubigeo != "" && s.db.Migrator().HasTable(&database.UbiDistrito{}) {
+		var n int64
+		if err := s.db.Model(&database.UbiDistrito{}).Where("id = ?", ubigeo).Count(&n).Error; err == nil && n == 0 {
+			var total int64
+			if s.db.Model(&database.UbiDistrito{}).Limit(1).Count(&total).Error == nil && total > 0 {
+				return fmt.Errorf("el ubigeo %s no existe en el catálogo de distritos", ubigeo)
+			}
+		}
+	}
+	return s.db.Model(&database.TenantBranch{}).Where("id = ?", id).Update("ubigeo", ubigeo).Error
+}
+
 // BranchDeleteBlockedError la sucursal no se puede eliminar por una regla de negocio (mensaje apto para el usuario).
 type BranchDeleteBlockedError struct{ Msg string }
 

@@ -866,6 +866,8 @@ type TenantBranch struct {
 	Address            string `gorm:"size:255" json:"address"`
 	Phone              string `gorm:"size:50" json:"phone"`
 	FiscalDomicileCode string `gorm:"size:20" json:"fiscal_domicile_code"`
+	// Ubigeo: distrito (6 dígitos) de la dirección de la sucursal; se imprime «Departamento - Distrito» después de ella.
+	Ubigeo string `gorm:"size:6;not null;default:''" json:"ubigeo"`
 	IsMain             bool   `gorm:"default:false" json:"is_main"`
 	Active             bool   `gorm:"default:true" json:"active"`
 	// Logo propio de la sucursal (opcional). Vacío = se usa el logo global de

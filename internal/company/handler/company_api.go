@@ -345,6 +345,7 @@ func (h *CompanyHandler) CreateBranchAPI(c fiber.Ctx) error {
 		Address            string `json:"address"`
 		Phone              string `json:"phone"`
 		FiscalDomicileCode string `json:"fiscal_domicile_code"`
+		Ubigeo             *string `json:"ubigeo"` // nil = no cambiar
 		IsMain             bool   `json:"is_main"`
 	}
 	if err := c.Bind().JSON(&body); err != nil {
@@ -360,6 +361,12 @@ func (h *CompanyHandler) CreateBranchAPI(c fiber.Ctx) error {
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
+	if body.Ubigeo != nil {
+		if err := service.NewCompanyService(db(c)).SetBranchUbigeo(b.ID, *body.Ubigeo); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+		b.Ubigeo = strings.TrimSpace(*body.Ubigeo)
+	}
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"success": true, "data": b})
 }
 
@@ -374,6 +381,7 @@ func (h *CompanyHandler) UpdateBranchAPI(c fiber.Ctx) error {
 		Address            string `json:"address"`
 		Phone              string `json:"phone"`
 		FiscalDomicileCode string `json:"fiscal_domicile_code"`
+		Ubigeo             *string `json:"ubigeo"` // nil = no cambiar
 		IsMain             bool   `json:"is_main"`
 	}
 	if err := c.Bind().JSON(&body); err != nil {
@@ -391,6 +399,11 @@ func (h *CompanyHandler) UpdateBranchAPI(c fiber.Ctx) error {
 	}
 	if err := service.NewCompanyService(db(c)).UpdateBranch(uint(id), body.Name, body.Address, body.Phone, body.FiscalDomicileCode, body.IsMain); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if body.Ubigeo != nil {
+		if err := service.NewCompanyService(db(c)).SetBranchUbigeo(uint(id), *body.Ubigeo); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
 	}
 	return c.JSON(fiber.Map{"success": true})
 }

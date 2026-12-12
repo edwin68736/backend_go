@@ -484,7 +484,7 @@ func BuildPrintData(db *gorm.DB, sale *database.TenantSale, items []database.Ten
 		pd.Branch = PrintBranch{Name: branch.Name, Address: branch.Address}
 		if addr := strings.TrimSpace(branch.Address); addr != "" {
 			pd.Company.Address = addr
-			pd.Company.Location = "" // la sucursal no tiene ubigeo propio: el de la empresa no describe esta dirección
+			pd.Company.Location = database.UbigeoLabel(db, branch.Ubigeo) // ubigeo propio de la sucursal; vacío si no lo tiene (el de la empresa no describe esta dirección)
 		}
 		// Teléfono: el de la sucursal si tiene uno propio (igual que dirección y logo); si no, el de la empresa.
 		if ph := strings.TrimSpace(branch.Phone); ph != "" {

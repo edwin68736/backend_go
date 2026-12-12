@@ -177,6 +177,7 @@ var TenantMigrations = []TenantMigration{
 	V203SaleClientAddresses{},
 	V204DocumentAddresses{},
 	V205BankMovementPaymentMethod{},
+	V206BranchUbigeo{},
 }
 
 // ByVersion mapa versión → migración.
