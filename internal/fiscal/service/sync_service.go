@@ -37,6 +37,10 @@ type StatusWebhookPayload struct {
 	SunatMessage      string `json:"sunat_message"`
 	SunatCDRNotes     json.RawMessage `json:"sunat_cdr_notes"`
 	RetryCount        int    `json:"retry_count"`
+	// AcceptanceRevoked: una persona revocó en el facturador una aceptación falsa (p. ej. CDR de otro comprobante con el
+	// mismo número). Es la ÚNICA señal que permite bajar de aceptado/observado a rechazado.
+	AcceptanceRevoked bool   `json:"acceptance_revoked"`
+	RevokeReason      string `json:"revoke_reason"`
 }
 
 // SyncService aplica estado fiscal del facturador en la BD tenant del ERP.
@@ -74,12 +78,16 @@ func (s *SyncService) ApplyStatus(db *gorm.DB, p *StatusWebhookPayload) error {
 	currentPipeline := billingstate.NormalizePipeline(inv.PipelineStatus)
 	// Un reenvío de un comprobante ya aceptado/observado responde 1033 («registrado previamente»): eso confirma que existe,
 	// no lo invalida. No se baja a «rechazado» ni se pisan su mensaje, CDR ni notas (caso B001-4..6, dic-2026).
-	if billingstate.KeepConfirmedAgainst(currentPipeline, pipeline, p.SunatCode, p.SunatMessage) {
+	revoked := p.AcceptanceRevoked && pipeline == billingstate.SUNAT_REJECTED
+	if revoked {
+		slog.Warn("fiscal_status_acceptance_revoked", "sale_id", p.SaleID, "previous", currentPipeline, "reason", p.RevokeReason)
+	}
+	if !revoked && billingstate.KeepConfirmedAgainst(currentPipeline, pipeline, p.SunatCode, p.SunatMessage) {
 		slog.Warn("fiscal_status_ignored_already_registered_rejection", "sale_id", p.SaleID, "current", currentPipeline, "code", p.SunatCode)
 		return nil
 	}
 	// Un falso «rechazado»/«error» causado por una caída de SUNAT sí puede volver a «enviado» (y luego a «aceptado»).
-	if !billingstate.CanApplyFiscal(currentPipeline, pipeline, outage) {
+	if !revoked && !billingstate.CanApplyFiscal(currentPipeline, pipeline, outage) {
 		pipeline = currentPipeline
 	}
 
@@ -109,6 +117,11 @@ func (s *SyncService) ApplyStatus(db *gorm.DB, p *StatusWebhookPayload) error {
 	}
 	if p.PDFURL != "" {
 		inv.PDFURL = p.PDFURL
+	}
+	if revoked {
+		// La aceptación era falsa: no queda CDR ni notas de ese CDR en la venta.
+		inv.CDRURL = ""
+		inv.SunatCDRNotes = ""
 	}
 	if p.RetryCount > 0 {
 		inv.RetryCount = p.RetryCount
