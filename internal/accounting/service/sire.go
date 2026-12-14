@@ -3,6 +3,8 @@ package service
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,7 +61,17 @@ type cachedToken struct {
 var (
 	tokenMu    sync.Mutex
 	tokenCache = map[string]cachedToken{}
+	// badCreds: credenciales que SUNAT acaba de rechazar → no se reintentan unos minutos (cada intento fallido cuenta contra la
+	// clave SOL y la bloquea). Se libera solo, o al cambiar cualquier dato (la huella incluye todo).
+	badCreds = map[string]time.Time{}
 )
+
+const badCredsCooldown = 3 * time.Minute
+
+func (cr *SireCreds) fingerprint() string {
+	h := sha256.Sum256([]byte(strings.Join([]string{cr.ClientID, cr.ClientSecret, cr.Username, cr.Password}, "\x00")))
+	return hex.EncodeToString(h[:])
+}
 
 type SireCreds struct{ ClientID, ClientSecret, Username, Password string }
 
@@ -72,6 +84,19 @@ func (s *Service) sireCreds() (*SireCreds, error) {
 	if st.ClientID == "" || st.ClientSecretEnc == "" || st.SolUsername == "" || st.SolPasswordEnc == "" {
 		return nil, errors.New("configura las credenciales SIRE (client_id, client_secret, usuario y clave SOL) en Ajustes → Contabilidad")
 	}
+	ruc, user := splitSolUser(st.SolUsername)
+	if ruc == "" {
+		var company database.TenantCompanyConfig
+		if s.db.Select("ruc").First(&company).Error == nil {
+			ruc = strings.TrimSpace(company.RUC)
+		}
+	}
+	if ruc == "" {
+		return nil, errors.New("falta el RUC de la empresa: complételo en Ajustes → Empresa para conectar con el SIRE")
+	}
+	if user == "" || len([]rune(user)) > sunatSolUserMaxLen {
+		return nil, fmt.Errorf("el usuario SOL guardado no es válido (debe tener de 1 a %d caracteres, sin el RUC): corríjalo en Ajustes → Contabilidad → Credenciales SIRE", sunatSolUserMaxLen)
+	}
 	sec, err := secrets.Decrypt(st.ClientSecretEnc)
 	if err != nil {
 		return nil, fmt.Errorf("no se pudo descifrar el client_secret: %w", err)
@@ -80,7 +105,11 @@ func (s *Service) sireCreds() (*SireCreds, error) {
 	if err != nil {
 		return nil, fmt.Errorf("no se pudo descifrar la clave SOL: %w", err)
 	}
-	return &SireCreds{ClientID: st.ClientID, ClientSecret: sec, Username: st.SolUsername, Password: pw}, nil
+	pw = strings.TrimSpace(pw)
+	if len([]rune(pw)) > sunatSolPassMaxLen {
+		return nil, fmt.Errorf("la clave SOL guardada tiene más de %d caracteres: vuelva a escribirla en Ajustes → Contabilidad → Credenciales SIRE", sunatSolPassMaxLen)
+	}
+	return &SireCreds{ClientID: strings.TrimSpace(st.ClientID), ClientSecret: strings.TrimSpace(sec), Username: ruc + user, Password: pw}, nil
 }
 
 func (c *SireClient) token(cr *SireCreds) (string, error) {
@@ -89,6 +118,9 @@ func (c *SireClient) token(cr *SireCreds) (string, error) {
 	defer tokenMu.Unlock()
 	if t, ok := tokenCache[key]; ok && time.Now().Before(t.expires) {
 		return t.token, nil
+	}
+	if until, ok := badCreds[cr.fingerprint()]; ok && time.Now().Before(until) {
+		return "", errors.New("SUNAT rechazó estas credenciales hace instantes. Se pausó el reintento unos minutos para no bloquear la clave SOL: corrija los datos en Ajustes → Contabilidad → Credenciales SIRE o espere y vuelva a intentar")
 	}
 	form := url.Values{
 		"grant_type": {"password"}, "scope": {"https://api-sire.sunat.gob.pe"},
@@ -101,7 +133,12 @@ func (c *SireClient) token(cr *SireCreds) (string, error) {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		return "", sunatError("autenticación SUNAT", resp.StatusCode, body)
+		err := sunatError("autenticación SUNAT", resp.StatusCode, body)
+		if resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			badCreds[cr.fingerprint()] = time.Now().Add(badCredsCooldown)
+			return "", fmt.Errorf("SUNAT no aceptó las credenciales del SIRE (Client ID/Secret, usuario o clave SOL). Revíselas en Ajustes → Contabilidad (el usuario SOL va sin el RUC y la aplicación debe tener marcado «MIGE RCE y RVIE - SIRE» en SOL). Detalle: %w", err)
+		}
+		return "", err
 	}
 	var out struct {
 		AccessToken string `json:"access_token"`
@@ -175,25 +212,9 @@ func (c *SireClient) do(cr *SireCreds, method, path string, q url.Values) ([]byt
 	}
 	if resp.StatusCode/100 != 2 {
 		err := sunatError("SUNAT SIRE", resp.StatusCode, body)
-		if resp.StatusCode == http.StatusUnprocessableEntity && !solUserHasRUC(cr.Username) {
-			err = fmt.Errorf("%w. El usuario SOL debe guardarse con el RUC por delante (RUC + usuario, p. ej. 20123456789MODDATOS); SUNAT toma el RUC de ese usuario", err)
-		}
 		return nil, err
 	}
 	return body, nil
-}
-
-// solUserHasRUC indica si el usuario SOL empieza con un RUC de 11 dígitos (formato exigido por la API SIRE).
-func solUserHasRUC(u string) bool {
-	if len(u) <= 11 {
-		return false
-	}
-	for _, r := range u[:11] {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
 }
 
 func bookCode(book string) string {

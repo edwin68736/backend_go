@@ -651,7 +651,7 @@ func TestSalesRegister_ExportacionDeServicios(t *testing.T) {
 	}
 }
 
-func TestSire_422ShowsDetailAndRUCHint(t *testing.T) {
+func TestSire_422ShowsDetail(t *testing.T) {
 	t.Setenv("SECRETS_ENCRYPTION_KEY", strings.Repeat("cd", 32))
 	db := testDB(t)
 	s := New(db)
@@ -665,17 +665,109 @@ func TestSire_422ShowsDetailAndRUCHint(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := &SireClient{AuthURL: srv.URL, APIURL: srv.URL, HTTP: srv.Client()}
-	s.SaveSireSettings("CID", "S", "MODDATOS", "P")
-	_, err := s.SirePeriods(c, SireBookSale)
-	if err == nil || !strings.Contains(err.Error(), "1001") || !strings.Contains(err.Error(), "RUC por delante") {
-		t.Fatalf("sin RUC: %v", err)
+	if err := s.SaveSireSettings("CID", "S", "20612257320MODDATOS", "P"); err != nil {
+		t.Fatal(err)
 	}
-	s.SaveSireSettings("CID", "", "20612257320MODDATOS", "")
+	_, err := s.SirePeriods(c, SireBookSale)
+	if err == nil || !strings.Contains(err.Error(), "1001") {
+		t.Fatalf("detalle de SUNAT: %v", err)
+	}
+}
+
+// El usuario SOL se guarda y se muestra SIN el RUC: al conectar se antepone el de la empresa. Un usuario guardado con el
+// RUC (formato anterior) sigue funcionando. Mayúsculas y espacios se normalizan.
+func TestSire_SolUserComposedWithCompanyRUC(t *testing.T) {
+	t.Setenv("SECRETS_ENCRYPTION_KEY", strings.Repeat("ef", 32))
+	db := testDB(t)
+	if err := db.AutoMigrate(&database.TenantCompanyConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("DELETE FROM tenant_company_configs").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&database.TenantCompanyConfig{RUC: "10473032576", BusinessName: "X"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	s := New(db)
+	var sentUser, sentPass string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "oauth2/token") {
+			sentUser, sentPass = r.FormValue("username"), r.FormValue("password")
+			w.Write([]byte(`{"access_token":"T","expires_in":3600}`))
+			return
+		}
+		w.Write([]byte(`[]`))
+	}))
+	defer srv.Close()
+	c := &SireClient{AuthURL: srv.URL, APIURL: srv.URL, HTTP: srv.Client()}
+
+	if err := s.SaveSireSettings("CID", "S", " moddatos ", " CLAVE "); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := s.SireSettingsView(); v.SolUsername != "MODDATOS" {
+		t.Fatalf("la vista muestra el usuario sin RUC y en mayúsculas: %q", v.SolUsername)
+	}
+	if _, err := s.SirePeriods(c, SireBookSale); err != nil {
+		t.Fatal(err)
+	}
+	if sentUser != "10473032576MODDATOS" || sentPass != "CLAVE" {
+		t.Fatalf("credenciales enviadas: %q / %q", sentUser, sentPass)
+	}
+
+	// Formato anterior (con RUC): se respeta y la vista lo muestra sin el RUC.
+	if err := s.SaveSireSettings("CID", "", "10473032576abcd1234", ""); err != nil {
+		t.Fatal(err)
+	}
 	tokenMu.Lock()
 	tokenCache = map[string]cachedToken{}
 	tokenMu.Unlock()
-	_, err = s.SirePeriods(c, SireBookSale)
-	if err == nil || !strings.Contains(err.Error(), "1001") || strings.Contains(err.Error(), "RUC por delante") {
-		t.Fatalf("con RUC: %v", err)
+	if _, err := s.SirePeriods(c, SireBookSale); err != nil {
+		t.Fatal(err)
+	}
+	if sentUser != "10473032576ABCD1234" {
+		t.Fatalf("usuario con RUC: %q", sentUser)
+	}
+}
+
+// Un usuario SOL de más de 8 caracteres (el caso del tenant 10473032576: 9) no puede ser válido: se rechaza al guardar, sin
+// llamar a SUNAT.
+func TestSire_SolUserTooLongRejected(t *testing.T) {
+	t.Setenv("SECRETS_ENCRYPTION_KEY", strings.Repeat("12", 32))
+	s := New(testDB(t))
+	if err := s.SaveSireSettings("CID", "S", "123456789", "P"); err == nil || !strings.Contains(err.Error(), "8 caracteres") {
+		t.Fatalf("usuario de 9: %v", err)
+	}
+	if err := s.SaveSireSettings("CID", "S", "10473032576123456789", "P"); err == nil || !strings.Contains(err.Error(), "8 caracteres") {
+		t.Fatalf("RUC + usuario de 9: %v", err)
+	}
+	if err := s.SaveSireSettings("CID", "S", "MODDATOS", "1234567890123"); err == nil || !strings.Contains(err.Error(), "12 caracteres") {
+		t.Fatalf("clave larga: %v", err)
+	}
+}
+
+// SUNAT rechaza las credenciales (400/401): no se reintenta unos minutos para no bloquear la clave SOL.
+func TestSire_BadCredentialsPauseRetries(t *testing.T) {
+	t.Setenv("SECRETS_ENCRYPTION_KEY", strings.Repeat("34", 32))
+	s := New(testDB(t))
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(400)
+		w.Write([]byte(`{"error":"invalid_grant","error_description":"Usuario o clave incorrectos"}`))
+	}))
+	defer srv.Close()
+	c := &SireClient{AuthURL: srv.URL, APIURL: srv.URL, HTTP: srv.Client()}
+	if err := s.SaveSireSettings("CID-PAUSA", "S", "10473032576USER1234", "P"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.SirePeriods(c, SireBookSale)
+	if err == nil || !strings.Contains(err.Error(), "no aceptó las credenciales") || !strings.Contains(err.Error(), "Usuario o clave incorrectos") {
+		t.Fatalf("mensaje: %v", err)
+	}
+	if _, err := s.SirePeriods(c, SireBookSale); err == nil || !strings.Contains(err.Error(), "pausó") {
+		t.Fatalf("segundo intento debe pausarse: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("SUNAT recibió %d intentos, esperaba 1", calls)
 	}
 }

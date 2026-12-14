@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -118,6 +119,30 @@ func (s *Service) SaveSettings(in database.TenantAccountingSettings) (*database.
 
 // ── SIRE: credenciales ───────────────────────────────────────────────────────────────────────────
 
+const (
+	sunatSolUserMaxLen = 8  // el usuario SOL tiene como máximo 8 caracteres
+	sunatSolPassMaxLen = 12 // la clave SOL, entre 6 y 12
+)
+
+// splitSolUser separa un usuario SOL que viene con el RUC por delante (11 dígitos + usuario, el formato antiguo de esta
+// pantalla) de uno que viene solo. Normaliza a mayúsculas y sin espacios: SUNAT distingue el usuario en mayúsculas.
+func splitSolUser(raw string) (ruc, user string) {
+	v := strings.ToUpper(strings.Join(strings.Fields(raw), ""))
+	if len(v) > 11 && isDigits(v[:11]) {
+		return v[:11], v[11:]
+	}
+	return "", v
+}
+
+func isDigits(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return s != ""
+}
+
 // SireSettingsView lo único que sale al navegador: nunca los secretos.
 type SireSettingsView struct {
 	ClientID        string `json:"client_id"`
@@ -142,8 +167,9 @@ func (s *Service) SireSettingsView() (*SireSettingsView, error) {
 		return nil, err
 	}
 	_, encErr := secrets.Encrypt("x")
+	_, userPart := splitSolUser(st.SolUsername) // la pantalla pide el usuario SOL SIN el RUC (se antepone solo)
 	return &SireSettingsView{
-		ClientID: st.ClientID, SolUsername: st.SolUsername,
+		ClientID: st.ClientID, SolUsername: userPart,
 		HasClientSecret: st.ClientSecretEnc != "", HasSolPassword: st.SolPasswordEnc != "",
 		EncryptionOK: encErr == nil,
 	}, nil
@@ -156,8 +182,15 @@ func (s *Service) SaveSireSettings(clientID, clientSecret, solUser, solPass stri
 	if err != nil {
 		return err
 	}
+	ruc, user := splitSolUser(solUser)
+	if user != "" && len([]rune(user)) > sunatSolUserMaxLen {
+		return fmt.Errorf("el usuario SOL admite como máximo %d caracteres (sin el RUC): revise que no tenga caracteres de más", sunatSolUserMaxLen)
+	}
+	if len([]rune(strings.TrimSpace(solPass))) > sunatSolPassMaxLen {
+		return fmt.Errorf("la clave SOL admite como máximo %d caracteres: revise que no tenga caracteres de más", sunatSolPassMaxLen)
+	}
 	st.ClientID = strings.TrimSpace(clientID)
-	st.SolUsername = strings.TrimSpace(solUser)
+	st.SolUsername = ruc + user // sin RUC se guarda solo el usuario: el RUC se toma de la empresa al conectar
 	if strings.TrimSpace(clientSecret) != "" {
 		enc, err := secrets.Encrypt(strings.TrimSpace(clientSecret))
 		if err != nil {
