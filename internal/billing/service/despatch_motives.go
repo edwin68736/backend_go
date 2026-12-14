@@ -209,6 +209,9 @@ func validateDespatchMotivoRules(input CreateDespatchInput, sunatCode string) er
 			return fmt.Errorf("el comprador debe ser distinto del destinatario que recibe la mercadería; si son la misma persona use el motivo «Venta»")
 		}
 	case greMotivoImportacion, greMotivoExportacion, greMotivoZonaPrimaria:
+		if err := validateDespatchPartidaAnexo(env); err != nil {
+			return err
+		}
 		if err := requireCustomsDoc(input.DocsRelacionados, despatchMotivo(env)); err != nil {
 			return err
 		}
@@ -223,38 +226,59 @@ func validateDespatchMotivoRules(input CreateDespatchInput, sunatCode string) er
 const (
 	greDocDAM        = "50"
 	greDocDS         = "52"
-	greDocManifiesto = "80"
+	// Manifiesto de carga: código 91 del catálogo 61 (SUNAT beta rechazó el 80 con 3445).
+	greDocManifiesto = "91"
+	// Cita/orden de entrega de mercancías del terminal portuario (vigente desde 1-jun-2026).
+	greDocCitaPortuaria = "92"
 )
 
 var (
-	greDamRe        = regexp.MustCompile(`^\d{3}-\d{4}-\d{2}-\d{6}$`)
+	// Correlativo final de la DAM/DS: hasta 6 dígitos y sin ceros a la izquierda (error 3441).
+	greDamRe        = regexp.MustCompile(`^\d{3}-\d{4}-\d{2}-[1-9]\d{0,5}$`)
 	greManifiestoRe = regexp.MustCompile(`^[0-9A-Z][0-9A-Z-]{4,29}$`)
 )
 
 func isCustomsDocType(t string) bool {
-	return t == greDocDAM || t == greDocDS || t == greDocManifiesto
+	return t == greDocDAM || t == greDocDS || t == greDocManifiesto || t == greDocCitaPortuaria
 }
 
-// requireCustomsDoc importación y exportación exigen DAM o DS; zona primaria admite además el
-// manifiesto de carga.
+// greRegimenAduanero régimen que debe llevar la DAM/DS según el motivo: 10 = importación para
+// consumo, 40 = exportación definitiva. SUNAT beta rechazó (3441) una DS de régimen 10 en una
+// exportación; la regla es una deducción de ese rechazo y de las reglas publicadas por los OSE.
+var greRegimenAduanero = map[string]string{greMotivoImportacion: "10", greMotivoExportacion: "40"}
+
+func damRegimen(nro string) string {
+	parts := strings.Split(strings.TrimSpace(nro), "-")
+	if len(parts) != 4 {
+		return ""
+	}
+	return parts[2]
+}
+
+// requireCustomsDoc importación y exportación exigen DAM o DS (con el régimen del motivo); zona
+// primaria admite además el manifiesto de carga (91) o la cita del terminal portuario (92).
 func requireCustomsDoc(docs []DespatchRelatedDocInput, motivo string) error {
 	for _, d := range docs {
-		if strings.TrimSpace(d.Nro) == "" {
+		nro := strings.TrimSpace(d.Nro)
+		if nro == "" {
 			continue
 		}
 		switch strings.TrimSpace(d.Tipo) {
 		case greDocDAM, greDocDS:
+			if reg, ok := greRegimenAduanero[motivo]; ok && damRegimen(nro) != reg {
+				return fmt.Errorf("en %s el régimen de la DAM/DS debe ser %s (formato 118-2026-%s-123456)", strings.ToLower(greMotivosSoportados[motivo]), reg, reg)
+			}
 			return nil
-		case greDocManifiesto:
+		case greDocManifiesto, greDocCitaPortuaria:
 			if motivo == greMotivoZonaPrimaria {
 				return nil
 			}
 		}
 	}
 	if motivo == greMotivoZonaPrimaria {
-		return fmt.Errorf("en el traslado a zona primaria indique la DAM, la DS o el manifiesto de carga como documento relacionado")
+		return fmt.Errorf("en el traslado a zona primaria indique la DAM, la DS, el manifiesto de carga o la cita del terminal portuario como documento relacionado")
 	}
-	return fmt.Errorf("en %s indique la DAM o la DS como documento relacionado (formato 001-2026-10-123456)", strings.ToLower(greMotivosSoportados[motivo]))
+	return fmt.Errorf("en %s indique la DAM o la DS como documento relacionado (formato 118-2026-%s-123456)", strings.ToLower(greMotivosSoportados[motivo]), greRegimenAduanero[motivo])
 }
 
 func appendUniqueString(list []string, v string) []string {
@@ -328,19 +352,24 @@ func validateDespatchRelatedDocs(in []DespatchRelatedDocInput) error {
 		}
 		tipo := strings.TrimSpace(d.Tipo)
 		switch tipo {
-		case "", "01", "03", "09", "31", greDocDAM, greDocDS, greDocManifiesto:
+		case "", "01", "03", "09", "31", greDocDAM, greDocDS, greDocManifiesto, greDocCitaPortuaria:
 		default:
 			return fmt.Errorf("documento relacionado %s: tipo %q no admitido", nro, d.Tipo)
 		}
 		if tipo == greDocDAM || tipo == greDocDS {
 			if !greDamRe.MatchString(nro) {
-				return fmt.Errorf("documento relacionado %s: use el formato DAM/DS 001-2026-10-123456 (3-4-2-6 dígitos)", nro)
+				return fmt.Errorf("documento relacionado %s: use el formato DAM/DS 118-2026-10-123456 (aduana-año-régimen-correlativo de hasta 6 dígitos, sin ceros a la izquierda)", nro)
 			}
 			continue
 		}
-		if tipo == greDocManifiesto {
+		if tipo == greDocCitaPortuaria {
+			if e := strings.TrimSpace(d.Emisor); !greRucRe.MatchString(e) {
+				return fmt.Errorf("documento relacionado %s: indique el RUC (11 dígitos) del administrador portuario que emitió la cita", nro)
+			}
+		}
+		if tipo == greDocManifiesto || tipo == greDocCitaPortuaria {
 			if !greManifiestoRe.MatchString(nro) {
-				return fmt.Errorf("documento relacionado %s: número de manifiesto de carga no válido", nro)
+				return fmt.Errorf("documento relacionado %s: número de manifiesto o cita portuaria no válido", nro)
 			}
 			continue
 		}
@@ -374,8 +403,8 @@ func buildDespatchRelatedDocs(in []DespatchRelatedDocInput) ([]facturador.Despat
 			tipo = "09"
 		}
 		emisor := strings.TrimSpace(d.Emisor)
-		if isCustomsDocType(tipo) {
-			emisor = "" // DAM/DS/MC los emite la aduana: no llevan RUC emisor
+		if isCustomsDocType(tipo) && tipo != greDocCitaPortuaria {
+			emisor = "" // DAM/DS/MC los emite la aduana: no llevan RUC emisor (la cita 92 sí: administrador portuario)
 		}
 		key := tipo + "|" + emisor + "|" + nro
 		if seen[key] {
@@ -398,6 +427,8 @@ func buildDespatchRelatedDocs(in []DespatchRelatedDocInput) ([]facturador.Despat
 			desc = "Declaración Simplificada"
 		case greDocManifiesto:
 			desc = "Manifiesto de Carga"
+		case greDocCitaPortuaria:
+			desc = "Cita/Orden de Entrega de Mercancías del Terminal Portuario"
 		}
 		out = append(out, facturador.DespatchAdditionalDoc{Tipo: tipo, Nro: nro, TipoDesc: desc, Emisor: emisor})
 	}
@@ -471,4 +502,40 @@ func assignDespatchExtraParties(payload *facturador.DespatchPayload, input Creat
 		cTipo, cNum := normalizeGrePartyDoc(input.Comprador.TipoDoc, input.Comprador.NumDoc)
 		payload.Comprador = &facturador.InvoiceClient{TipoDoc: cTipo, NumDoc: cNum, RznSocial: strings.TrimSpace(input.Comprador.RznSocial)}
 	}
+}
+
+// validateDespatchPartidaAnexo RUC y código de establecimiento anexo del punto de partida
+// (importación: depósito temporal de la DAM). SUNAT beta rechazó con 3365 una importación sin ellos.
+func validateDespatchPartidaAnexo(env DespatchEnvioInput) error {
+	ruc := strings.TrimSpace(env.PartidaRuc)
+	cod := strings.TrimSpace(env.PartidaCodLocal)
+	if ruc == "" && cod == "" {
+		return nil
+	}
+	if !greRucRe.MatchString(ruc) {
+		return fmt.Errorf("el RUC del establecimiento de partida debe tener 11 dígitos")
+	}
+	if cod != "" && !regexp.MustCompile(`^\d{4}$`).MatchString(cod) {
+		return fmt.Errorf("el código de establecimiento anexo debe tener 4 dígitos (0000 si es el principal)")
+	}
+	return nil
+}
+
+// applyDespatchPartidaAnexo completa RUC y código anexo del punto de partida en la importación.
+func applyDespatchPartidaAnexo(partida *facturador.DespatchDirection, env DespatchEnvioInput, sunatCode string) {
+	if sunatCode == "09" && despatchMotivo(env) == greMotivoImportacion && strings.TrimSpace(env.PartidaRuc) != "" {
+		partida.Ruc = strings.TrimSpace(env.PartidaRuc)
+		partida.CodLocal = firstNonEmptyTrim(env.PartidaCodLocal, greCodLocalPrincipal)
+	}
+}
+
+// despatchUnidadParaMotivo en importación, exportación y mercancía extranjera SUNAT usa el
+// catálogo 65 de unidades: «NIU» no existe ahí (beta rechazó con 3446) y la unidad genérica es «U».
+func despatchUnidadParaMotivo(unidad, motivo, sunatCode string) string {
+	if sunatCode == "09" && despatchRequiereDocAduanero(motivo) {
+		if u := strings.ToUpper(strings.TrimSpace(unidad)); u == "NIU" || u == "ZZ" || u == "" {
+			return "U"
+		}
+	}
+	return unidad
 }

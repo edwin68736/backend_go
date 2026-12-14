@@ -48,6 +48,7 @@ func emitirPayload(t *testing.T, in CreateDespatchInput) (map[string]interface{}
 		partida.Ruc, partida.CodLocal = testEmisorRUC, greCodLocalPrincipal
 		llegada.Ruc, llegada.CodLocal = testEmisorRUC, greCodLocalPrincipal
 	}
+	applyDespatchPartidaAnexo(&partida, in.Envio, "09")
 	shipment := buildDespatchShipment(in, "09", "2026-12-20T10:00:00-05:00", testEmisorRUC, testEmisorRazon, partida, llegada)
 	payload := &facturador.DespatchPayload{
 		Version: "2022", TipoDoc: "09", Serie: "T001", Correlativo: "1",
@@ -102,6 +103,11 @@ func addDocsOf(m map[string]interface{}) []map[string]interface{} {
 
 func conDocAduanero(in CreateDespatchInput, tipo, nro string) CreateDespatchInput {
 	in.DocsRelacionados = []DespatchRelatedDocInput{{Tipo: tipo, Nro: nro}}
+	return in
+}
+
+func conDocConEmisor(in CreateDespatchInput, tipo, nro, emisor string) CreateDespatchInput {
+	in.DocsRelacionados = []DespatchRelatedDocInput{{Tipo: tipo, Nro: nro, Emisor: emisor}}
 	return in
 }
 
@@ -246,7 +252,7 @@ func TestMotivo09_Exportacion_DestinatarioExtranjeroDAMYIndicador(t *testing.T) 
 	if _, err := emitirPayload(t, in); err == nil {
 		t.Fatal("exportación sin DAM/DS debía rechazarse")
 	}
-	in = conDocAduanero(in, greDocDS, "118-2026-10-654321")
+	in = conDocAduanero(in, greDocDS, "118-2026-40-654321")
 	in.Envio.IndTrasladoTotalDAM = true
 	m := mustPayload(t, in)
 	if d := partyOf(m, "destinatario"); d["tipoDoc"] != "0" || d["numDoc"] != "US-998877" {
@@ -271,7 +277,7 @@ func TestMotivo19_ZonaPrimaria_AdmiteManifiestoYPropiaEmpresa(t *testing.T) {
 		t.Fatalf("sin documento aduanero: %v", err)
 	}
 	m := mustPayload(t, conDocAduanero(in, greDocManifiesto, "118-2026-123456"))
-	if docs := addDocsOf(m); len(docs) != 1 || docs[0]["tipo"] != "80" {
+	if docs := addDocsOf(m); len(docs) != 1 || docs[0]["tipo"] != "91" {
 		t.Fatalf("addDocs = %v", docs)
 	}
 	if envioOf(m)["codTraslado"] != "19" {
@@ -280,7 +286,7 @@ func TestMotivo19_ZonaPrimaria_AdmiteManifiestoYPropiaEmpresa(t *testing.T) {
 }
 
 func TestDocsAduaneros_FormatoInvalidoSeRechaza(t *testing.T) {
-	for _, nro := range []string{"T001-123", "118-2026-10-12345", "ABC"} {
+	for _, nro := range []string{"T001-123", "118-2026-40-012345", "118-2026-40-1234567", "ABC"} {
 		in := conDocAduanero(baseMotivo(greMotivoExportacion), greDocDAM, nro)
 		if _, err := emitirPayload(t, in); err == nil {
 			t.Errorf("DAM %q debía rechazarse", nro)
@@ -324,5 +330,68 @@ func TestMotivo17_Transformacion_ExigeRucEnElDestinatario(t *testing.T) {
 		t.Fatalf("con RUC debía pasar: %v", err)
 	} else if partyOf(m, "destinatario")["tipoDoc"] != "6" {
 		t.Errorf("destinatario = %v", partyOf(m, "destinatario"))
+	}
+}
+
+// SUNAT beta: la DS de régimen 10 en una exportación se rechazó con 3441; la importación lleva 10 y la exportación 40.
+func TestDocsAduaneros_RegimenSegunMotivo(t *testing.T) {
+	exp := conDocAduanero(baseMotivo(greMotivoExportacion), greDocDS, "118-2026-10-654321")
+	if _, err := emitirPayload(t, exp); err == nil || !strings.Contains(err.Error(), "régimen") {
+		t.Fatalf("exportación con régimen 10 debía rechazarse: %v", err)
+	}
+	imp := baseMotivo(greMotivoImportacion)
+	imp.Destinatario.NumDoc = testEmisorRUC
+	if _, err := emitirPayload(t, conDocAduanero(imp, greDocDAM, "118-2026-40-123457")); err == nil || !strings.Contains(err.Error(), "régimen") {
+		t.Fatalf("importación con régimen 40 debía rechazarse: %v", err)
+	}
+	if _, err := emitirPayload(t, conDocAduanero(imp, greDocDAM, "118-2026-10-1")); err != nil {
+		t.Fatalf("correlativo de 1 dígito es válido: %v", err)
+	}
+}
+
+func TestMotivo19_ZonaPrimaria_AdmiteCitaPortuaria92(t *testing.T) {
+	in := baseMotivo(greMotivoZonaPrimaria)
+	in.Destinatario.NumDoc = testEmisorRUC
+	m := mustPayload(t, conDocConEmisor(in, greDocCitaPortuaria, "CITA-2026-0001", "20509076175"))
+	docs := addDocsOf(m)
+	if len(docs) != 1 || docs[0]["tipo"] != "92" || docs[0]["emisor"] != "20509076175" {
+		t.Fatalf("addDocs = %v", docs)
+	}
+	if _, err := emitirPayload(t, conDocAduanero(in, greDocCitaPortuaria, "CITA-2026-0001")); err == nil {
+		t.Fatal("la cita 92 exige RUC del administrador portuario")
+	}
+	if _, err := emitirPayload(t, conDocAduanero(in, "80", "118-2026-123456")); err == nil {
+		t.Fatal("el código 80 no existe en el catálogo 61")
+	}
+}
+
+// SUNAT beta 3365: la importación necesita el establecimiento anexo del punto de partida.
+func TestMotivo08_Importacion_PartidaConRucYCodigoAnexo(t *testing.T) {
+	in := baseMotivo(greMotivoImportacion)
+	in.Destinatario.NumDoc = testEmisorRUC
+	in = conDocAduanero(in, greDocDAM, "118-2026-10-123457")
+	in.Envio.PartidaRuc = "20555555555"
+	m := mustPayload(t, in)
+	p := envioOf(m)["partida"].(map[string]interface{})
+	if p["ruc"] != "20555555555" || p["codLocal"] != "0000" {
+		t.Fatalf("partida = %v", p)
+	}
+	in.Envio.PartidaRuc = "123"
+	if _, err := emitirPayload(t, in); err == nil {
+		t.Fatal("RUC de partida inválido debía rechazarse")
+	}
+}
+
+func TestUnidadCatalogo65EnMotivosAduaneros(t *testing.T) {
+	for _, m := range []string{greMotivoImportacion, greMotivoExportacion, greMotivoZonaPrimaria} {
+		if got := despatchUnidadParaMotivo("NIU", m, "09"); got != "U" {
+			t.Errorf("%s: NIU debía pasar a U, got %s", m, got)
+		}
+		if got := despatchUnidadParaMotivo("KGM", m, "09"); got != "KGM" {
+			t.Errorf("%s: KGM se respeta, got %s", m, got)
+		}
+	}
+	if got := despatchUnidadParaMotivo("NIU", greMotivoVenta, "09"); got != "NIU" {
+		t.Errorf("venta conserva NIU, got %s", got)
 	}
 }

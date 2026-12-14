@@ -1727,6 +1727,9 @@ type DespatchEnvioInput struct {
 	FecEntregaTransportista string  `json:"fec_entrega_transportista,omitempty"`
 	PartidaUbigueo          string  `json:"partida_ubigueo"`
 	PartidaDireccion        string  `json:"partida_direccion"`
+	// PartidaRuc/PartidaCodLocal: establecimiento anexo del punto de partida (depósito temporal en importación).
+	PartidaRuc      string `json:"partida_ruc,omitempty"`
+	PartidaCodLocal string `json:"partida_cod_local,omitempty"`
 	LlegadaUbigueo          string  `json:"llegada_ubigueo"`
 	LlegadaDireccion        string  `json:"llegada_direccion"`
 	PesoTotal               float64 `json:"peso_total"`
@@ -1979,6 +1982,7 @@ func (s *BillingService) CreateAndSendDespatch(input CreateDespatchInput) (*data
 	}
 	input.Envio.FecTraslado = fecTraslado
 	input.Envio.FecEntregaTransportista = fecEntrega
+	applyDespatchPartidaAnexo(&partida, input.Envio, sunatCode)
 	if despatchMotivo(input.Envio) == greMotivoTrasladoLocal && sunatCode == "09" {
 		// SUNAT pide el establecimiento anexo en ambos extremos del traslado entre locales.
 		partida.Ruc, partida.CodLocal = companyCfg.RUC, greCodLocalPrincipal
@@ -1994,6 +1998,7 @@ func (s *BillingService) CreateAndSendDespatch(input CreateDespatchInput) (*data
 		if details[i].Unidad == "" {
 			details[i].Unidad = "NIU"
 		}
+		details[i].Unidad = despatchUnidadParaMotivo(details[i].Unidad, despatchMotivo(input.Envio), sunatCode)
 	}
 	payload := &facturador.DespatchPayload{
 		Version:      "2022",
