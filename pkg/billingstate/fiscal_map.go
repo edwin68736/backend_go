@@ -148,6 +148,25 @@ func CanApplyFiscal(current, next string, outage bool) bool {
 		(next == SENDING_TO_SUNAT || next == RETRYING)
 }
 
+// IsAlreadyRegisteredRejection indica que SUNAT/PSE rechazó el envío porque el comprobante YA estaba registrado
+// (1033 «registrado previamente», «informado anteriormente»). Ese rechazo no dice que el comprobante sea inválido: dice
+// que existe; por eso nunca debe pisar un «aceptado» u «observado» ya confirmado.
+func IsAlreadyRegisteredRejection(code, message string) bool {
+	if strings.TrimSpace(code) == "1033" {
+		return true
+	}
+	m := normalizeText(message)
+	return strings.Contains(m, "registrado previamente") || strings.Contains(m, "informado anteriormente")
+}
+
+// KeepConfirmedAgainst: true cuando el comprobante ya está aceptado/observado y llega un rechazo por «ya registrado»:
+// se conserva el estado confirmado (un reenvío de un comprobante aceptado siempre da 1033).
+func KeepConfirmedAgainst(current, next, code, message string) bool {
+	current, next = NormalizePipeline(current), NormalizePipeline(next)
+	return (current == SUNAT_ACCEPTED || current == OBSERVED) && next == SUNAT_REJECTED &&
+		IsAlreadyRegisteredRejection(code, message)
+}
+
 // FalseRejectionSQL condición SQL (sobre tenant_invoices) de los comprobantes marcados «rechazado» cuya causa fue una
 // falla de SUNAT/red o un veredicto pendiente. La usa el reconciliador para reabrirlos.
 const FalseRejectionSQL = `tenant_invoices.pipeline_status = 'SUNAT_REJECTED' AND (

@@ -113,3 +113,26 @@ func TestLooksLikeFalseRejection(t *testing.T) {
 		}
 	}
 }
+
+func TestKeepConfirmedAgainst_RechazoYaRegistradoNoPisaAceptado(t *testing.T) {
+	msg := "1033 - El comprobante fue registrado previamente con otros datos - Detalle: value='ticket: x'"
+	for _, cur := range []string{SUNAT_ACCEPTED, OBSERVED} {
+		if !KeepConfirmedAgainst(cur, SUNAT_REJECTED, "1033", msg) {
+			t.Errorf("%s + 1033 debe conservarse", cur)
+		}
+	}
+	// Sin código pero con el texto del PSE también.
+	if !KeepConfirmedAgainst(OBSERVED, SUNAT_REJECTED, "", "El comprobante fue informado anteriormente a SUNAT") {
+		t.Error("texto «informado anteriormente» debe conservarse")
+	}
+	// Un rechazo real (otro código) o un comprobante aún no confirmado NO se bloquea.
+	if KeepConfirmedAgainst(SUNAT_ACCEPTED, SUNAT_REJECTED, "2335", "otro rechazo") {
+		t.Error("un rechazo distinto de 1033 no se ignora")
+	}
+	if KeepConfirmedAgainst(SUNAT_REJECTED, SUNAT_REJECTED, "1033", msg) || KeepConfirmedAgainst(SENDING_TO_SUNAT, SUNAT_REJECTED, "1033", msg) {
+		t.Error("solo protege a aceptado/observado")
+	}
+	if KeepConfirmedAgainst(SUNAT_ACCEPTED, SUNAT_ACCEPTED, "1033", msg) {
+		t.Error("solo bloquea el cambio hacia rechazado")
+	}
+}

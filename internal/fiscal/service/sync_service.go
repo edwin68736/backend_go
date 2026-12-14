@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -71,6 +72,12 @@ func (s *SyncService) ApplyStatus(db *gorm.DB, p *StatusWebhookPayload) error {
 
 	now := time.Now()
 	currentPipeline := billingstate.NormalizePipeline(inv.PipelineStatus)
+	// Un reenvío de un comprobante ya aceptado/observado responde 1033 («registrado previamente»): eso confirma que existe,
+	// no lo invalida. No se baja a «rechazado» ni se pisan su mensaje, CDR ni notas (caso B001-4..6, dic-2026).
+	if billingstate.KeepConfirmedAgainst(currentPipeline, pipeline, p.SunatCode, p.SunatMessage) {
+		slog.Warn("fiscal_status_ignored_already_registered_rejection", "sale_id", p.SaleID, "current", currentPipeline, "code", p.SunatCode)
+		return nil
+	}
 	// Un falso «rechazado»/«error» causado por una caída de SUNAT sí puede volver a «enviado» (y luego a «aceptado»).
 	if !billingstate.CanApplyFiscal(currentPipeline, pipeline, outage) {
 		pipeline = currentPipeline
