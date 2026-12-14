@@ -195,6 +195,11 @@ func validateDespatchMotivoRules(input CreateDespatchInput, sunatCode string) er
 		if strings.TrimSpace(t.NumDoc) == strings.TrimSpace(input.Destinatario.NumDoc) {
 			return fmt.Errorf("el proveedor no puede ser la misma empresa emisora")
 		}
+	case greMotivoTransformacion:
+		// SUNAT beta rechazó la guía con 3417 (cbc:ID/schemeID "1") al identificar con DNI a quien transforma.
+		if strings.TrimSpace(input.Destinatario.TipoDoc) != "6" {
+			return fmt.Errorf("en el traslado para transformación, quien transforma los bienes debe tener RUC (SUNAT no acepta DNI en este motivo)")
+		}
 	case greMotivoVentaTerceros:
 		c := input.Comprador
 		if c == nil || strings.TrimSpace(c.NumDoc) == "" || strings.TrimSpace(c.RznSocial) == "" {

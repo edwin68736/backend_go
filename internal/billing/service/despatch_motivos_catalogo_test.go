@@ -309,3 +309,20 @@ func TestMotivosCatalogo_TodosLosDelCatalogoEstanDisponibles(t *testing.T) {
 		}
 	}
 }
+
+// SUNAT beta rechazó la guía 17 con 3417 cuando quien transforma iba con DNI (demo, 14-dic-2026).
+func TestMotivo17_Transformacion_ExigeRucEnElDestinatario(t *testing.T) {
+	dni := baseMotivo(greMotivoTransformacion)
+	dni.Destinatario.TipoDoc = "1"
+	dni.Destinatario.NumDoc = "71234567"
+	if _, err := emitirPayload(t, dni); err == nil || !strings.Contains(err.Error(), "RUC") {
+		t.Fatalf("con DNI debía rechazarse por RUC, err = %v", err)
+	}
+	ruc := baseMotivo(greMotivoTransformacion)
+	ruc.Destinatario.TipoDoc = "6"
+	if m, err := emitirPayload(t, ruc); err != nil {
+		t.Fatalf("con RUC debía pasar: %v", err)
+	} else if partyOf(m, "destinatario")["tipoDoc"] != "6" {
+		t.Errorf("destinatario = %v", partyOf(m, "destinatario"))
+	}
+}
