@@ -151,9 +151,9 @@ func TestNormalizeMotivo_DescripcionPorDefectoYNoSoportados(t *testing.T) {
 	if err := normalizeDespatchMotivo(&in, "09"); err != nil || in.Envio.DesTraslado != "Devolución" {
 		t.Fatalf("devolución: err=%v des=%q", err, in.Envio.DesTraslado)
 	}
-	in = CreateDespatchInput{Envio: DespatchEnvioInput{CodTraslado: "08"}}
+	in = CreateDespatchInput{Envio: DespatchEnvioInput{CodTraslado: "99"}}
 	if err := normalizeDespatchMotivo(&in, "09"); err == nil {
-		t.Fatal("importación todavía no está soportada")
+		t.Fatal("un código fuera del catálogo debía rechazarse")
 	}
 	in = CreateDespatchInput{}
 	if err := normalizeDespatchMotivo(&in, "31"); err != nil || in.Envio.CodTraslado != "01" {

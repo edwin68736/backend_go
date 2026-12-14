@@ -262,7 +262,7 @@ func validateDespatchBusinessRules(input CreateDespatchInput, sunatCode, emisorR
 	// entre locales y compra) o cuando lo permite («Otros»). En venta y devolución se rechaza.
 	// Guía transportista: la empresa que la emite puede figurar como remitente y/o destinatario.
 	motivo := despatchMotivo(input.Envio)
-	if sunatCode == "09" && emisorRUC != "" && destDoc == emisorRUC && motivo != greMotivoOtros && !despatchDestinatarioEsEmpresa(sunatCode, motivo) {
+	if sunatCode == "09" && emisorRUC != "" && destDoc == emisorRUC && !despatchPermiteDestinatarioEmpresa(motivo) && !despatchDestinatarioEsEmpresa(sunatCode, motivo) {
 		return fmt.Errorf("el destinatario (%s) no puede ser el mismo RUC del emisor con este motivo; seleccione un cliente distinto o use el motivo «Otros»", destDoc)
 	}
 	if err := validateDespatchMotivoRules(input, sunatCode); err != nil {

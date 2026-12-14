@@ -1699,7 +1699,10 @@ type CreateDespatchInput struct {
 	Remitente    DespatchDestinatarioInput `json:"remitente,omitempty"`
 	// Tercero: la otra parte cuando no es el destinatario. En compra (02) es el proveedor
 	// (SellerSupplierParty); el destinatario es la propia empresa.
-	Tercero     *DespatchDestinatarioInput `json:"tercero,omitempty"`
+	Tercero *DespatchDestinatarioInput `json:"tercero,omitempty"`
+	// Comprador: en «venta con entrega a terceros» (03) quien compró; el destinatario es el
+	// tercero que recibe la mercadería (BuyerCustomerParty).
+	Comprador   *DespatchDestinatarioInput `json:"comprador,omitempty"`
 	Observacion string                     `json:"observacion,omitempty"`
 	// DocsRelacionados documentos relacionados manuales (catálogo 61), p. ej. la GRE remitente
 	// en una guía transportista. Se suman al de la venta de origen.
@@ -1745,6 +1748,8 @@ type DespatchEnvioInput struct {
 	IndRetornoEnvases       bool `json:"ind_retorno_envases,omitempty"`
 	IndRetornoVehiculoVacio bool `json:"ind_retorno_vehiculo_vacio,omitempty"`
 	IndTransbordo           bool `json:"ind_transbordo,omitempty"`
+	// IndTrasladoTotalDAM: la DAM/DS se traslada completa (importación, exportación, zona primaria).
+	IndTrasladoTotalDAM bool `json:"ind_traslado_total_dam,omitempty"`
 	// PagaFleteRemitente (GRE transportista): el remitente paga el flete.
 	PagaFleteRemitente bool                   `json:"paga_flete_remitente,omitempty"`
 	ChoferSecundario   *DespatchChoferInput   `json:"chofer_secundario,omitempty"`
@@ -2015,10 +2020,7 @@ func (s *BillingService) CreateAndSendDespatch(input CreateDespatchInput) (*data
 			Address:   &remAddr,
 		}
 	}
-	if sunatCode == "09" && input.Tercero != nil && strings.TrimSpace(input.Tercero.NumDoc) != "" {
-		tTipo, tNum := normalizeGrePartyDoc(input.Tercero.TipoDoc, input.Tercero.NumDoc)
-		payload.Tercero = &facturador.InvoiceClient{TipoDoc: tTipo, NumDoc: tNum, RznSocial: strings.TrimSpace(input.Tercero.RznSocial)}
-	}
+	assignDespatchExtraParties(payload, input, sunatCode)
 	if input.SourceSaleID != nil && *input.SourceSaleID > 0 {
 		if addDoc := s.despatchAddDocFromSale(*input.SourceSaleID, companyCfg.RUC); addDoc != nil {
 			payload.AddDocs = append(payload.AddDocs, *addDoc)
@@ -2053,7 +2055,7 @@ func (s *BillingService) CreateAndSendDespatch(input CreateDespatchInput) (*data
 	// forma independiente: sin esto sale.ContactID quedaba siempre NULL y el PDF del panel caía
 	// al "Cliente genérico" (ver resolveOrCreateDespatchContact).
 	contactParty, contactType := input.Destinatario, "customer"
-	if sunatCode == "09" && despatchMotivo(input.Envio) == greMotivoCompra && input.Tercero != nil {
+	if despatchTerceroEsProveedor(sunatCode, despatchMotivo(input.Envio)) && input.Tercero != nil {
 		contactParty, contactType = *input.Tercero, "supplier"
 	}
 	contactID, err := s.resolveOrCreateDespatchContact(contactParty, contactType, companyCfg.RUC)

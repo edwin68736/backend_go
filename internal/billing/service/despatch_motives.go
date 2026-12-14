@@ -9,16 +9,24 @@ import (
 	"tukifac/pkg/facturador"
 )
 
-// Motivos de traslado (catálogo 20) que el formulario de guías soporta hoy. El resto
-// (importación, exportación, consignación, venta con entrega a terceros…) requiere datos
-// adicionales que todavía no se capturan; se rechazan con un mensaje claro en vez de generar
-// un XML que SUNAT rechazaría.
+// Motivos de traslado (catálogo 20) de la guía remitente y los datos propios de cada uno. Un
+// código fuera de esta lista se rechaza con un mensaje claro en vez de generar un XML que SUNAT
+// rechazaría.
 const (
-	greMotivoVenta         = "01"
-	greMotivoCompra        = "02"
-	greMotivoTrasladoLocal = "04"
-	greMotivoDevolucion    = "06"
-	greMotivoOtros         = "13"
+	greMotivoVenta              = "01"
+	greMotivoCompra             = "02"
+	greMotivoVentaTerceros      = "03"
+	greMotivoTrasladoLocal      = "04"
+	greMotivoConsignacion       = "05"
+	greMotivoDevolucion         = "06"
+	greMotivoRecojoTransformado = "07"
+	greMotivoImportacion        = "08"
+	greMotivoExportacion        = "09"
+	greMotivoOtros              = "13"
+	greMotivoVentaConfirmacion  = "14"
+	greMotivoTransformacion     = "17"
+	greMotivoItinerante         = "18"
+	greMotivoZonaPrimaria       = "19"
 
 	// greCodLocalPrincipal establecimiento anexo "0000" (domicilio fiscal) del catálogo SUNAT.
 	greCodLocalPrincipal = "0000"
@@ -30,14 +38,24 @@ const (
 	greIndRetornoVacio       = "SUNAT_Envio_IndicadorRetornoVehiculoVacio"
 	greIndTransbordo         = "SUNAT_Envio_IndicadorTransbordoProgramado"
 	greIndPagaFleteRemitente = "SUNAT_Envio_IndicadorPagadorFlete_Remitente"
+	greIndTrasladoTotalDAM   = "SUNAT_Envio_IndicadorTrasladoTotalDAMoDS"
 )
 
 var greMotivosSoportados = map[string]string{
-	greMotivoVenta:         "Venta",
-	greMotivoCompra:        "Compra",
-	greMotivoTrasladoLocal: "Traslado entre establecimientos de la misma empresa",
-	greMotivoDevolucion:    "Devolución",
-	greMotivoOtros:         "Otros",
+	greMotivoVenta:              "Venta",
+	greMotivoCompra:             "Compra",
+	greMotivoVentaTerceros:      "Venta con entrega a terceros",
+	greMotivoTrasladoLocal:      "Traslado entre establecimientos de la misma empresa",
+	greMotivoConsignacion:       "Consignación",
+	greMotivoDevolucion:         "Devolución",
+	greMotivoRecojoTransformado: "Recojo de bienes transformados",
+	greMotivoImportacion:        "Importación",
+	greMotivoExportacion:        "Exportación",
+	greMotivoOtros:              "Otros",
+	greMotivoVentaConfirmacion:  "Venta sujeta a confirmación del comprador",
+	greMotivoTransformacion:     "Traslado de bienes para transformación",
+	greMotivoItinerante:         "Traslado emisor itinerante CP",
+	greMotivoZonaPrimaria:       "Traslado a zona primaria",
 }
 
 // despatchMotivo devuelve el código de motivo efectivo (vacío = venta).
@@ -53,7 +71,46 @@ func despatchMotivo(env DespatchEnvioInput) string {
 // en el traslado entre establecimientos (04) la mercadería va a otro local propio, y en la compra
 // (02) la empresa recoge lo que le vende el proveedor (que figura como tercero).
 func despatchDestinatarioEsEmpresa(sunatCode, motivo string) bool {
-	return sunatCode == "09" && (motivo == greMotivoTrasladoLocal || motivo == greMotivoCompra)
+	if sunatCode != "09" {
+		return false
+	}
+	switch motivo {
+	case greMotivoTrasladoLocal, greMotivoCompra, greMotivoRecojoTransformado, greMotivoImportacion, greMotivoItinerante:
+		return true
+	}
+	return false
+}
+
+// despatchPermiteDestinatarioEmpresa motivos en que el destinatario puede ser la propia empresa
+// aunque lo elija el usuario (los forzados ya lo son por regla).
+func despatchPermiteDestinatarioEmpresa(motivo string) bool {
+	return motivo == greMotivoOtros || motivo == greMotivoZonaPrimaria
+}
+
+// despatchTerceroEsProveedor motivos en que el tercero (SellerSupplierParty) es el proveedor de
+// quien se recoge la mercadería: compra y recojo de bienes transformados.
+func despatchTerceroEsProveedor(sunatCode, motivo string) bool {
+	return sunatCode == "09" && (motivo == greMotivoCompra || motivo == greMotivoRecojoTransformado)
+}
+
+// despatchPartidaEsDeTercero motivos en que el punto de partida no es el local del emisor
+// (proveedor, recinto aduanero…), por lo que no se completa con el de la sucursal.
+func despatchPartidaEsDeTercero(motivo string) bool {
+	switch motivo {
+	case greMotivoCompra, greMotivoRecojoTransformado, greMotivoImportacion:
+		return true
+	}
+	return false
+}
+
+// despatchRequiereDocAduanero motivos que exigen DAM / DS (y, en zona primaria, también el
+// manifiesto de carga) como documento relacionado.
+func despatchRequiereDocAduanero(motivo string) bool {
+	switch motivo {
+	case greMotivoImportacion, greMotivoExportacion, greMotivoZonaPrimaria:
+		return true
+	}
+	return false
 }
 
 // normalizeDespatchMotivo valida el motivo y completa la descripción por defecto. Solo aplica a la
@@ -71,7 +128,7 @@ func normalizeDespatchMotivo(input *CreateDespatchInput, sunatCode string) error
 	motivo := despatchMotivo(input.Envio)
 	nombre, ok := greMotivosSoportados[motivo]
 	if !ok {
-		return fmt.Errorf("el motivo de traslado %s todavía no está disponible; use venta, traslado entre locales, compra, devolución u otros", motivo)
+		return fmt.Errorf("el motivo de traslado %q no es válido para la guía remitente (catálogo 20 de SUNAT)", motivo)
 	}
 	input.Envio.CodTraslado = motivo
 	des := strings.TrimSpace(input.Envio.DesTraslado)
@@ -103,7 +160,8 @@ func applyDespatchMotivoParties(input *CreateDespatchInput, sunatCode, ruc, razo
 		Address:   strings.TrimSpace(address),
 		Ubigeo:    strings.TrimSpace(ubigeo),
 	}
-	if despatchMotivo(input.Envio) == greMotivoTrasladoLocal {
+	switch despatchMotivo(input.Envio) {
+	case greMotivoTrasladoLocal, greMotivoItinerante, greMotivoImportacion:
 		input.Tercero = nil
 	}
 }
@@ -125,16 +183,73 @@ func validateDespatchMotivoRules(input CreateDespatchInput, sunatCode string) er
 		if sameUbigeo && sameDir {
 			return fmt.Errorf("en un traslado entre locales el destino debe ser distinto del origen: elija otra sucursal de llegada")
 		}
-	case greMotivoCompra:
+	case greMotivoCompra, greMotivoRecojoTransformado:
 		t := input.Tercero
+		quien := "una compra"
+		if despatchMotivo(env) == greMotivoRecojoTransformado {
+			quien = "el recojo de bienes transformados"
+		}
 		if t == nil || strings.TrimSpace(t.NumDoc) == "" || strings.TrimSpace(t.RznSocial) == "" {
-			return fmt.Errorf("en una compra indique el proveedor (documento y razón social)")
+			return fmt.Errorf("en %s indique el proveedor (documento y razón social)", quien)
 		}
 		if strings.TrimSpace(t.NumDoc) == strings.TrimSpace(input.Destinatario.NumDoc) {
 			return fmt.Errorf("el proveedor no puede ser la misma empresa emisora")
 		}
+	case greMotivoVentaTerceros:
+		c := input.Comprador
+		if c == nil || strings.TrimSpace(c.NumDoc) == "" || strings.TrimSpace(c.RznSocial) == "" {
+			return fmt.Errorf("en una venta con entrega a terceros indique el comprador (documento y razón social)")
+		}
+		if strings.TrimSpace(c.NumDoc) == strings.TrimSpace(input.Destinatario.NumDoc) {
+			return fmt.Errorf("el comprador debe ser distinto del destinatario que recibe la mercadería; si son la misma persona use el motivo «Venta»")
+		}
+	case greMotivoImportacion, greMotivoExportacion, greMotivoZonaPrimaria:
+		if err := requireCustomsDoc(input.DocsRelacionados, despatchMotivo(env)); err != nil {
+			return err
+		}
+	}
+	if env.IndTrasladoTotalDAM && !despatchRequiereDocAduanero(despatchMotivo(env)) {
+		return fmt.Errorf("el indicador de traslado total de la DAM/DS solo aplica a importación, exportación y traslado a zona primaria")
 	}
 	return nil
+}
+
+// Tipos de documento relacionado aduaneros (catálogo 61).
+const (
+	greDocDAM        = "50"
+	greDocDS         = "52"
+	greDocManifiesto = "80"
+)
+
+var (
+	greDamRe        = regexp.MustCompile(`^\d{3}-\d{4}-\d{2}-\d{6}$`)
+	greManifiestoRe = regexp.MustCompile(`^[0-9A-Z][0-9A-Z-]{4,29}$`)
+)
+
+func isCustomsDocType(t string) bool {
+	return t == greDocDAM || t == greDocDS || t == greDocManifiesto
+}
+
+// requireCustomsDoc importación y exportación exigen DAM o DS; zona primaria admite además el
+// manifiesto de carga.
+func requireCustomsDoc(docs []DespatchRelatedDocInput, motivo string) error {
+	for _, d := range docs {
+		if strings.TrimSpace(d.Nro) == "" {
+			continue
+		}
+		switch strings.TrimSpace(d.Tipo) {
+		case greDocDAM, greDocDS:
+			return nil
+		case greDocManifiesto:
+			if motivo == greMotivoZonaPrimaria {
+				return nil
+			}
+		}
+	}
+	if motivo == greMotivoZonaPrimaria {
+		return fmt.Errorf("en el traslado a zona primaria indique la DAM, la DS o el manifiesto de carga como documento relacionado")
+	}
+	return fmt.Errorf("en %s indique la DAM o la DS como documento relacionado (formato 001-2026-10-123456)", strings.ToLower(greMotivosSoportados[motivo]))
 }
 
 func appendUniqueString(list []string, v string) []string {
@@ -163,6 +278,9 @@ func despatchExtraIndicators(env DespatchEnvioInput, sunatCode string) []string 
 	}
 	if sunatCode == "31" && env.PagaFleteRemitente {
 		out = append(out, greIndPagaFleteRemitente)
+	}
+	if sunatCode == "09" && env.IndTrasladoTotalDAM && despatchRequiereDocAduanero(despatchMotivo(env)) {
+		out = append(out, greIndTrasladoTotalDAM)
 	}
 	return out
 }
@@ -203,10 +321,23 @@ func validateDespatchRelatedDocs(in []DespatchRelatedDocInput) error {
 		if nro == "" {
 			continue
 		}
-		switch strings.TrimSpace(d.Tipo) {
-		case "", "01", "03", "09", "31":
+		tipo := strings.TrimSpace(d.Tipo)
+		switch tipo {
+		case "", "01", "03", "09", "31", greDocDAM, greDocDS, greDocManifiesto:
 		default:
 			return fmt.Errorf("documento relacionado %s: tipo %q no admitido", nro, d.Tipo)
+		}
+		if tipo == greDocDAM || tipo == greDocDS {
+			if !greDamRe.MatchString(nro) {
+				return fmt.Errorf("documento relacionado %s: use el formato DAM/DS 001-2026-10-123456 (3-4-2-6 dígitos)", nro)
+			}
+			continue
+		}
+		if tipo == greDocManifiesto {
+			if !greManifiestoRe.MatchString(nro) {
+				return fmt.Errorf("documento relacionado %s: número de manifiesto de carga no válido", nro)
+			}
+			continue
 		}
 		if !greRelatedDocNroRe.MatchString(nro) {
 			return fmt.Errorf("documento relacionado %s: use el formato SERIE-NÚMERO (serie de 4 caracteres, por ejemplo T001-123)", nro)
@@ -238,6 +369,9 @@ func buildDespatchRelatedDocs(in []DespatchRelatedDocInput) ([]facturador.Despat
 			tipo = "09"
 		}
 		emisor := strings.TrimSpace(d.Emisor)
+		if isCustomsDocType(tipo) {
+			emisor = "" // DAM/DS/MC los emite la aduana: no llevan RUC emisor
+		}
 		key := tipo + "|" + emisor + "|" + nro
 		if seen[key] {
 			continue
@@ -253,6 +387,12 @@ func buildDespatchRelatedDocs(in []DespatchRelatedDocInput) ([]facturador.Despat
 			desc = "Guía de Remisión Remitente"
 		case "31":
 			desc = "Guía de Remisión Transportista"
+		case greDocDAM:
+			desc = "Declaración Aduanera de Mercancías"
+		case greDocDS:
+			desc = "Declaración Simplificada"
+		case greDocManifiesto:
+			desc = "Manifiesto de Carga"
 		}
 		out = append(out, facturador.DespatchAdditionalDoc{Tipo: tipo, Nro: nro, TipoDesc: desc, Emisor: emisor})
 	}
@@ -263,7 +403,7 @@ func buildDespatchRelatedDocs(in []DespatchRelatedDocInput) ([]facturador.Despat
 // domicilio fiscal de la sucursal, con la empresa como último recurso) cuando el formulario no
 // lo envió. En la compra el punto de partida es el del proveedor, por eso no se completa.
 func (s *BillingService) applyDespatchBranchDefaults(input *CreateDespatchInput, sunatCode string, company *database.TenantCompanyConfig) {
-	if sunatCode != "09" || despatchMotivo(input.Envio) == greMotivoCompra {
+	if sunatCode != "09" || despatchPartidaEsDeTercero(despatchMotivo(input.Envio)) {
 		return
 	}
 	env := &input.Envio
@@ -309,5 +449,21 @@ func fillRelatedGreIssuer(docs []facturador.DespatchAdditionalDoc, sunatCode str
 		if docs[i].Tipo == "09" && docs[i].Emisor == "" {
 			docs[i].Emisor = num
 		}
+	}
+}
+
+// assignDespatchExtraParties completa el tercero (proveedor en compra / recojo de bienes
+// transformados) y el comprador (venta con entrega a terceros) del payload de la guía remitente.
+func assignDespatchExtraParties(payload *facturador.DespatchPayload, input CreateDespatchInput, sunatCode string) {
+	if sunatCode != "09" {
+		return
+	}
+	if input.Tercero != nil && strings.TrimSpace(input.Tercero.NumDoc) != "" {
+		tTipo, tNum := normalizeGrePartyDoc(input.Tercero.TipoDoc, input.Tercero.NumDoc)
+		payload.Tercero = &facturador.InvoiceClient{TipoDoc: tTipo, NumDoc: tNum, RznSocial: strings.TrimSpace(input.Tercero.RznSocial)}
+	}
+	if despatchMotivo(input.Envio) == greMotivoVentaTerceros && input.Comprador != nil && strings.TrimSpace(input.Comprador.NumDoc) != "" {
+		cTipo, cNum := normalizeGrePartyDoc(input.Comprador.TipoDoc, input.Comprador.NumDoc)
+		payload.Comprador = &facturador.InvoiceClient{TipoDoc: cTipo, NumDoc: cNum, RznSocial: strings.TrimSpace(input.Comprador.RznSocial)}
 	}
 }

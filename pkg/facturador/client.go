@@ -1036,6 +1036,8 @@ type DespatchPayload struct {
 	Company      InvoiceCompany          `json:"company"`
 	Destinatario InvoiceClient           `json:"destinatario"`
 	Tercero      *InvoiceClient          `json:"tercero,omitempty"`
+	// Comprador (BuyerCustomerParty): venta con entrega a terceros (motivo 03).
+	Comprador *InvoiceClient `json:"comprador,omitempty"`
 	Envio        DespatchShipment        `json:"envio"`
 	Details      []DespatchDetail        `json:"details"`
 	AddDocs      []DespatchAdditionalDoc `json:"addDocs,omitempty"`
