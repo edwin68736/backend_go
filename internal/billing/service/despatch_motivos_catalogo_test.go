@@ -274,8 +274,9 @@ func TestMotivo09_Exportacion_DestinatarioExtranjeroDAMYIndicador(t *testing.T) 
 func TestMotivo19_ZonaPrimaria_AdmiteManifiestoYPropiaEmpresa(t *testing.T) {
 	in := baseMotivo(greMotivoZonaPrimaria)
 	in.Destinatario.NumDoc = testEmisorRUC
-	if _, err := emitirPayload(t, in); err == nil || !strings.Contains(err.Error(), "manifiesto") {
-		t.Fatalf("sin documento aduanero: %v", err)
+	// Como el facturador anterior: el documento relacionado es opcional en zona primaria.
+	if _, err := emitirPayload(t, in); err != nil {
+		t.Fatalf("sin documento aduanero debe permitirse: %v", err)
 	}
 	m := mustPayload(t, conDocAduanero(in, greDocManifiesto, "118-2026-123456"))
 	if docs := addDocsOf(m); len(docs) != 1 || docs[0]["tipo"] != "91" {

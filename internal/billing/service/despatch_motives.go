@@ -276,7 +276,8 @@ func requireCustomsDoc(docs []DespatchRelatedDocInput, motivo string) error {
 		}
 	}
 	if motivo == greMotivoZonaPrimaria {
-		return fmt.Errorf("en el traslado a zona primaria indique la DAM, la DS, el manifiesto de carga o la cita del terminal portuario como documento relacionado")
+		// Como el facturador anterior: el documento relacionado es opcional (se prueba en beta sin él).
+		return nil
 	}
 	return fmt.Errorf("en %s indique la DAM o la DS como documento relacionado (formato 118-2026-%s-123456)", strings.ToLower(greMotivosSoportados[motivo]), greRegimenAduanero[motivo])
 }
