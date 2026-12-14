@@ -507,13 +507,20 @@ func assignDespatchExtraParties(payload *facturador.DespatchPayload, input Creat
 // validateDespatchPartidaAnexo RUC y código de establecimiento anexo del punto de partida
 // (importación: depósito temporal de la DAM). SUNAT beta rechazó con 3365 una importación sin ellos.
 func validateDespatchPartidaAnexo(env DespatchEnvioInput) error {
-	ruc := strings.TrimSpace(env.PartidaRuc)
-	cod := strings.TrimSpace(env.PartidaCodLocal)
+	if err := validateAnexo(env.LlegadaRuc, env.LlegadaCodLocal, "llegada"); err != nil {
+		return err
+	}
+	return validateAnexo(env.PartidaRuc, env.PartidaCodLocal, "partida")
+}
+
+func validateAnexo(rucIn, codIn, lado string) error {
+	ruc := strings.TrimSpace(rucIn)
+	cod := strings.TrimSpace(codIn)
 	if ruc == "" && cod == "" {
 		return nil
 	}
 	if !greRucRe.MatchString(ruc) {
-		return fmt.Errorf("el RUC del establecimiento de partida debe tener 11 dígitos")
+		return fmt.Errorf("el RUC del establecimiento de %s debe tener 11 dígitos", lado)
 	}
 	if cod != "" && !regexp.MustCompile(`^\d{4}$`).MatchString(cod) {
 		return fmt.Errorf("el código de establecimiento anexo debe tener 4 dígitos (0000 si es el principal)")
@@ -538,4 +545,12 @@ func despatchUnidadParaMotivo(unidad, motivo, sunatCode string) string {
 		}
 	}
 	return unidad
+}
+
+// applyDespatchLlegadaAnexo RUC y código anexo del punto de llegada en la exportación (SUNAT 3369).
+func applyDespatchLlegadaAnexo(llegada *facturador.DespatchDirection, env DespatchEnvioInput, sunatCode string) {
+	if sunatCode == "09" && despatchMotivo(env) == greMotivoExportacion && strings.TrimSpace(env.LlegadaRuc) != "" {
+		llegada.Ruc = strings.TrimSpace(env.LlegadaRuc)
+		llegada.CodLocal = firstNonEmptyTrim(env.LlegadaCodLocal, greCodLocalPrincipal)
+	}
 }

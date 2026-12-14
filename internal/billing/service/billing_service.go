@@ -1730,6 +1730,9 @@ type DespatchEnvioInput struct {
 	// PartidaRuc/PartidaCodLocal: establecimiento anexo del punto de partida (depósito temporal en importación).
 	PartidaRuc      string `json:"partida_ruc,omitempty"`
 	PartidaCodLocal string `json:"partida_cod_local,omitempty"`
+	// LlegadaRuc/LlegadaCodLocal: establecimiento anexo del punto de llegada (exportación: recinto o depósito; SUNAT 3369).
+	LlegadaRuc      string `json:"llegada_ruc,omitempty"`
+	LlegadaCodLocal string `json:"llegada_cod_local,omitempty"`
 	LlegadaUbigueo          string  `json:"llegada_ubigueo"`
 	LlegadaDireccion        string  `json:"llegada_direccion"`
 	PesoTotal               float64 `json:"peso_total"`
@@ -1983,6 +1986,7 @@ func (s *BillingService) CreateAndSendDespatch(input CreateDespatchInput) (*data
 	input.Envio.FecTraslado = fecTraslado
 	input.Envio.FecEntregaTransportista = fecEntrega
 	applyDespatchPartidaAnexo(&partida, input.Envio, sunatCode)
+	applyDespatchLlegadaAnexo(&llegada, input.Envio, sunatCode)
 	if despatchMotivo(input.Envio) == greMotivoTrasladoLocal && sunatCode == "09" {
 		// SUNAT pide el establecimiento anexo en ambos extremos del traslado entre locales.
 		partida.Ruc, partida.CodLocal = companyCfg.RUC, greCodLocalPrincipal

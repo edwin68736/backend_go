@@ -49,6 +49,7 @@ func emitirPayload(t *testing.T, in CreateDespatchInput) (map[string]interface{}
 		llegada.Ruc, llegada.CodLocal = testEmisorRUC, greCodLocalPrincipal
 	}
 	applyDespatchPartidaAnexo(&partida, in.Envio, "09")
+	applyDespatchLlegadaAnexo(&llegada, in.Envio, "09")
 	shipment := buildDespatchShipment(in, "09", "2026-12-20T10:00:00-05:00", testEmisorRUC, testEmisorRazon, partida, llegada)
 	payload := &facturador.DespatchPayload{
 		Version: "2022", TipoDoc: "09", Serie: "T001", Correlativo: "1",
@@ -393,5 +394,20 @@ func TestUnidadCatalogo65EnMotivosAduaneros(t *testing.T) {
 	}
 	if got := despatchUnidadParaMotivo("NIU", greMotivoVenta, "09"); got != "NIU" {
 		t.Errorf("venta conserva NIU, got %s", got)
+	}
+}
+
+// SUNAT beta 3369: la exportación necesita RUC y anexo del punto de llegada.
+func TestMotivo09_Exportacion_LlegadaConRucYCodigoAnexo(t *testing.T) {
+	in := conDocAduanero(baseMotivo(greMotivoExportacion), greDocDAM, "118-2026-40-654321")
+	in.Envio.LlegadaRuc = "20555555555"
+	m := mustPayload(t, in)
+	l := envioOf(m)["llegada"].(map[string]interface{})
+	if l["ruc"] != "20555555555" || l["codLocal"] != "0000" {
+		t.Fatalf("llegada = %v", l)
+	}
+	in.Envio.LlegadaRuc = "12"
+	if _, err := emitirPayload(t, in); err == nil {
+		t.Fatal("RUC de llegada inválido debía rechazarse")
 	}
 }
