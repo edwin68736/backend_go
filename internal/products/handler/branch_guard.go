@@ -90,13 +90,15 @@ func (h *ProductHandler) guardProductByID(c fiber.Ctx, productID uint) (error, b
 	return nil, true
 }
 
-// guardBranchPrice: la sucursal :branchId debe ser accesible (404 si no); para escribir, además la activa (403).
+// guardBranchPrice: la sucursal :branchId debe ser accesible (404 si no). El precio específico de una sucursal
+// (dato comercial) se puede crear/editar/quitar para CUALQUIER sucursal accesible, sin cambiar la sucursal activa
+// de la sesión: quien administra varias sucursales fija sus precios desde la ficha del producto. Lo que sí
+// sigue exigiendo la sucursal activa es la actualización masiva de precios (branchPriceWriteAllowed).
+// El parámetro write se conserva por compatibilidad con los llamadores.
 func guardBranchPrice(c fiber.Ctx, branchID uint, write bool) (error, bool) {
+	_ = write
 	if !branchPriceReadAllowed(c, branchID) {
 		return c.Status(404).JSON(fiber.Map{"error": "sucursal no encontrada"}), false
-	}
-	if write && !branchPriceWriteAllowed(c, branchID) {
-		return writeForbidden(c), false
 	}
 	return nil, true
 }

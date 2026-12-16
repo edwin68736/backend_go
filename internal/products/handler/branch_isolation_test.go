@@ -340,18 +340,15 @@ func TestProducts_BranchPricesCRUDLimitedToAccessible(t *testing.T) {
 	if c, _ := prodReq(t, f.app, "s1", "DELETE", base+"/2", nil); c != 404 {
 		t.Errorf("S1 DELETE precio de S2: %d, quiere 404", c)
 	}
-	// El admin ve el precio de S2 pero no lo escribe con S1 activa.
+	// El admin ve y edita el precio de S2 aunque tenga S1 activa (no hace falta cambiar de sucursal).
 	if err := f.db.Create(&database.TenantProductBranchPrice{ProductID: f.all.ID, BranchID: 2, SalePrice: 7, Active: true}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if c, _ := prodReq(t, f.app, "admin", "GET", base+"/2", nil); c != 200 {
 		t.Errorf("admin GET precio de S2: %d, quiere 200", c)
 	}
-	if c, _ := prodReq(t, f.app, "admin", "PUT", base+"/2", price); c != 403 {
-		t.Errorf("admin con S1 activa PUT precio de S2: %d, quiere 403", c)
-	}
-	if c, _ := prodReq(t, f.app, "admin", "DELETE", base+"/2", nil); c != 403 {
-		t.Errorf("admin con S1 activa DELETE precio de S2: %d, quiere 403", c)
+	if c, _ := prodReq(t, f.app, "admin", "PUT", base+"/2", price); c != 200 {
+		t.Errorf("admin con S1 activa PUT precio de S2: %d, quiere 200", c)
 	}
 	// Listado: S1 no ve la fila de S2; el admin sí.
 	count := func(u string) int {
@@ -367,6 +364,10 @@ func TestProducts_BranchPricesCRUDLimitedToAccessible(t *testing.T) {
 	}
 	if n := count("admin"); n != 1 {
 		t.Errorf("admin ve %d precios por sucursal, quiere 1", n)
+	}
+	// Y puede quitarlo (queda sin precio específico en S2).
+	if c, _ := prodReq(t, f.app, "admin", "DELETE", base+"/2", nil); c != 200 {
+		t.Errorf("admin con S1 activa DELETE precio de S2: %d, quiere 200", c)
 	}
 	// Caso propio: S1 crea, edita y borra el precio de su sucursal.
 	if c, body := prodReq(t, f.app, "s1", "POST", base+"/1", price); c != 201 {
