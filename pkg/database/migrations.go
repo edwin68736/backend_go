@@ -1691,6 +1691,11 @@ type TenantSale struct {
 	// la ya creada. NULL en ventas sin clave (todas las anteriores y los flujos que no la mandan).
 	IdempotencyKey *string `gorm:"size:64;uniqueIndex:uk_tenant_sales_user_idempotency,priority:2" json:"-"`
 
+	// PrintConsumptionLabel: venta «por consumo» (Tukichef). Vacío = comprobante detallado (lo normal). Con texto
+	// (p. ej. «CONSUMO»), el ticket y el PDF imprimen UNA sola línea con ese texto y el total, en vez de cada plato.
+	// Es solo de presentación: la venta, el stock, las comandas y el XML a SUNAT conservan el detalle completo. V211.
+	PrintConsumptionLabel string `gorm:"size:60" json:"print_consumption_label,omitempty"`
+
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`

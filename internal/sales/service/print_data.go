@@ -81,6 +81,9 @@ type PrintData struct {
 	AffectedDocSunatCode string `json:"affected_doc_sunat_code,omitempty"` // 01 factura, 03 boleta
 	AffectedDocNumber    string `json:"affected_doc_number,omitempty"`     // ej. B001-4
 	CreditNoteReason     string `json:"credit_note_reason,omitempty"`      // desMotivo
+	// PrintConsumptionLabel: venta «por consumo» (Tukichef). Con texto, el ticket y el PDF imprimen UNA línea con este texto y el
+	// total en vez de cada plato. Vacío = detallado. Solo presentación: Items sigue con el detalle completo.
+	PrintConsumptionLabel string `json:"print_consumption_label,omitempty"`
 	// Tipo de nota (catálogo SUNAT 09/10): código y etiqueta «01 - Anulación de la operación».
 	// SUNAT lo exige en la representación impresa, aparte del documento que modifica.
 	NoteTypeCode  string `json:"note_type_code,omitempty"`
@@ -338,6 +341,8 @@ func BuildPrintData(db *gorm.DB, sale *database.TenantSale, items []database.Ten
 		ServiceChargeAmount:  sale.ServiceChargeAmount,
 		ServiceChargeRate:    sale.ServiceChargeRate,
 		SunatHash:            sunatHash,
+
+		PrintConsumptionLabel: sale.PrintConsumptionLabel,
 	}
 
 	// Leyenda en letras construida igual que para Lycet (monto total e ISO moneda)

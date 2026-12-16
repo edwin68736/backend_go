@@ -228,6 +228,8 @@ type CreateSaleInput struct {
 	// IdempotencyKey: clave por intento de cobro generada por el cliente (ver sale_idempotency.go).
 	// Vacía = sin protección (flujos internos: ecommerce, membresías, cotizaciones, reemisión).
 	IdempotencyKey string
+	// PrintConsumptionLabel: venta «por consumo» (Tukichef); vacío = detallada. Solo presentación, ver TenantSale.PrintConsumptionLabel.
+	PrintConsumptionLabel string
 	// OnCreatedTx se ejecuta DENTRO de la transacción de la venta, cuando ya está completamente
 	// persistida (cabecera, ítems, pagos, caja, kardex). Si devuelve error, la transacción entera
 	// hace rollback —venta, correlativo, caja y stock incluidos—. Sirve para atar a la venta una
@@ -822,6 +824,7 @@ func (s *SaleService) Create(input CreateSaleInput) (*database.TenantSale, error
 		IssuedFromNotaSaleID:  input.IssuedFromNotaSaleID,
 		IssuedFromQuotationID: input.IssuedFromQuotationID,
 		IdempotencyKey:        idempotencyKeyPtr(input.IdempotencyKey),
+		PrintConsumptionLabel: NormalizeConsumptionLabel(input.PrintConsumptionLabel),
 	}
 
 	// Emisión electrónica desde NV: misma operación comercial; nunca repetir stock/seriales ni caja/bancos.

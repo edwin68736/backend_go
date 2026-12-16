@@ -1133,6 +1133,8 @@ type BillInput struct {
 	IdempotencyKey string
 	// FiscalObservations: texto adicional del comprobante (se imprime y viaja en el CPE).
 	FiscalObservations string
+	// PrintConsumptionLabel: venta «por consumo»; vacío = detallada (ver TenantSale.PrintConsumptionLabel).
+	PrintConsumptionLabel string
 }
 
 // ComandaSplit: unidades de una comanda que entran en un cobro parcial (dividir cuenta).
@@ -1486,6 +1488,7 @@ func (s *RestaurantService) BillTable(input BillInput, taxCfg tax.Config) (*data
 		PaymentMethod:        input.Payments[0].Method, // método principal
 		Status:               "paid",
 		BillingStatus:        "pending",
+		PrintConsumptionLabel: salesvc.NormalizeConsumptionLabel(input.PrintConsumptionLabel),
 	}
 	input.IdempotencyKey = salesvc.NormalizeIdempotencyKey(input.IdempotencyKey)
 	if input.IdempotencyKey != "" {

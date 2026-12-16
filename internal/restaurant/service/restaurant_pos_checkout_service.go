@@ -53,6 +53,8 @@ type POSCheckoutInput struct {
 	IdempotencyKey string
 	// FiscalObservations: texto adicional del comprobante.
 	FiscalObservations string
+	// PrintConsumptionLabel: venta «por consumo»; vacío = detallada.
+	PrintConsumptionLabel string
 }
 
 // RestaurantPOSCheckoutService orquesta el checkout del POS de venta rápida
@@ -166,6 +168,7 @@ func (s *RestaurantPOSCheckoutService) Checkout(in POSCheckoutInput, taxCfg tax.
 		CentralTenantID:    in.CentralTenantID,
 		IdempotencyKey:     in.IdempotencyKey,
 		FiscalObservations: in.FiscalObservations,
+		PrintConsumptionLabel: in.PrintConsumptionLabel,
 	}, taxCfg)
 	if err != nil {
 		discard() // no hace nada si el pedido sí llegó a cobrarse

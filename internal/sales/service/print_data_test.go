@@ -225,3 +225,33 @@ func TestBuildPrintData_clientSurvivesContactDeletion(t *testing.T) {
 		t.Fatalf("el cliente debe ser el del comprobante aunque su contacto se haya eliminado: %+v", pd.Client)
 	}
 }
+
+// Venta «por consumo» (Tukichef): print_data lleva el texto para que el ticket/PDF impriman una sola línea, pero Items conserva el
+// detalle completo (stock, comandas y XML no cambian). Una venta normal no lo trae.
+func TestBuildPrintData_consumptionLabelKeepsItemDetail(t *testing.T) {
+	db := setupPrintDataTestDB(t)
+	sale := &database.TenantSale{
+		ID: 7, DocType: "03", Series: "B001", Number: "B001-00000007",
+		IssueDate: time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC), Currency: "PEN", Total: 40,
+		PrintConsumptionLabel: "CONSUMO",
+	}
+	items := []database.TenantSaleItem{
+		{Description: "Lomo saltado", Quantity: 1, UnitPrice: 25, Total: 25},
+		{Description: "Chicha", Quantity: 3, UnitPrice: 5, Total: 15},
+	}
+	pd, err := BuildPrintData(db, sale, items, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pd.PrintConsumptionLabel != "CONSUMO" {
+		t.Errorf("print_consumption_label: got %q", pd.PrintConsumptionLabel)
+	}
+	if len(pd.Items) != 2 {
+		t.Errorf("Items debe conservar el detalle completo, got %d", len(pd.Items))
+	}
+	sale.PrintConsumptionLabel = ""
+	pd, _ = BuildPrintData(db, sale, items, nil, "")
+	if pd.PrintConsumptionLabel != "" {
+		t.Errorf("venta normal no debe traer etiqueta, got %q", pd.PrintConsumptionLabel)
+	}
+}

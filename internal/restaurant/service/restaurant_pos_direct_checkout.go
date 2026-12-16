@@ -64,6 +64,7 @@ func (s *RestaurantPOSCheckoutService) checkoutDirect(
 		CentralTenantID:     in.CentralTenantID,
 		IdempotencyKey:      in.IdempotencyKey,
 		FiscalContext:       salecontext.ObservationsOnly(in.FiscalObservations),
+		PrintConsumptionLabel: in.PrintConsumptionLabel,
 	})
 }
 

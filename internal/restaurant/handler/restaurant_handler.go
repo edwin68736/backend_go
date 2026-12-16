@@ -597,6 +597,8 @@ func (h *RestaurantHandler) BillSession(c fiber.Ctx) error {
 		IdempotencyKey string `json:"idempotency_key"`
 		// FiscalObservations: texto adicional del comprobante (opcional).
 		FiscalObservations string `json:"fiscal_observations"`
+		// PrintConsumptionLabel: venta «por consumo» (una sola línea impresa); vacío = detallada.
+		PrintConsumptionLabel string `json:"print_consumption_label"`
 	}
 	if err := c.Bind().JSON(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "datos inválidos"})
@@ -651,6 +653,7 @@ func (h *RestaurantHandler) BillSession(c fiber.Ctx) error {
 		ComandaSplits:      body.ComandaSplits,
 		IdempotencyKey:     body.IdempotencyKey,
 		FiscalObservations: body.FiscalObservations,
+		PrintConsumptionLabel: body.PrintConsumptionLabel,
 	}, taxCfg)
 	return respondRestaurantSale(c, dbc, sale, err, body.Payments)
 }
@@ -720,6 +723,8 @@ func (h *RestaurantHandler) POSCheckout(c fiber.Ctx) error {
 		IdempotencyKey string `json:"idempotency_key"`
 		// FiscalObservations: texto adicional del comprobante (opcional).
 		FiscalObservations string `json:"fiscal_observations"`
+		// PrintConsumptionLabel: venta «por consumo» (una sola línea impresa); vacío = detallada.
+		PrintConsumptionLabel string `json:"print_consumption_label"`
 	}
 	if err := c.Bind().JSON(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "datos inválidos"})
@@ -792,6 +797,7 @@ func (h *RestaurantHandler) POSCheckout(c fiber.Ctx) error {
 		CentralTenantID:    centralTenantID,
 		IdempotencyKey:     body.IdempotencyKey,
 		FiscalObservations: body.FiscalObservations,
+		PrintConsumptionLabel: body.PrintConsumptionLabel,
 	}, taxCfg)
 	return respondRestaurantSale(c, dbc, sale, err, body.Payments)
 }
