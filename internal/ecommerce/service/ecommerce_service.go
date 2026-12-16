@@ -398,7 +398,7 @@ func (s *EcommerceService) PublicProductGallery(productID uint) ([]string, error
 // solo lo publicado en el Catálogo Digital. Cuando showStock=false (Módulos → Tienda Virtual →
 // General → "Mostrar stock") el stock/disponibilidad se despoja de la respuesta pública: no basta
 // con ocultarlo solo en el frontend, esto viaja sin autenticación.
-func (s *EcommerceService) PublicProducts(query string, categoryID uint, minPrice, maxPrice *float64, page, perPage int, showStock bool) ([]productservice.ProductReportItem, int64, error) {
+func (s *EcommerceService) PublicProducts(query string, categoryID uint, minPrice, maxPrice *float64, page, perPage int, showStock bool) ([]PublicProductItem, int64, error) {
 	psvc := productservice.NewProductService(s.db)
 	params := productservice.ProductListParams{
 		Query:                    query,
@@ -420,10 +420,11 @@ func (s *EcommerceService) PublicProducts(query string, categoryID uint, minPric
 		params.Limit = perPage
 		params.Offset = (page - 1) * perPage
 	}
-	items, total, err := psvc.ListReport(params)
+	rawItems, total, err := psvc.ListReport(params)
 	if err != nil {
-		return items, total, err
+		return nil, total, err
 	}
+	items := s.withDiscounts(rawItems)
 	ids := make([]uint, 0, len(items))
 	for _, it := range items {
 		ids = append(ids, it.ID)

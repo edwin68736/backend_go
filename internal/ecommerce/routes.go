@@ -31,6 +31,10 @@ func RegisterRoutes(api fiber.Router) {
 	api.Delete("/ecommerce/sliders/:id", mod, manage, h.DeleteSliderAPI)
 	api.Post("/ecommerce/sliders/reorder", mod, manage, h.ReorderSlidersAPI)
 
+	api.Get("/ecommerce/products", mod, view, h.ListAdminProductsAPI)
+	api.Post("/ecommerce/products/discount", mod, manage, h.SetProductDiscountsAPI)
+	api.Post("/ecommerce/products/discount/clear", mod, manage, h.ClearProductDiscountsAPI)
+
 	api.Get("/ecommerce/orders", mod, orders, h.ListOrdersAPI)
 	api.Get("/ecommerce/orders/:id/print-data", mod, orders, h.OrderPrintDataAPI)
 	api.Put("/ecommerce/orders/:id/status", mod, orders, h.UpdateOrderStatusAPI)

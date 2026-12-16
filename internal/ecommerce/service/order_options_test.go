@@ -21,7 +21,7 @@ func setupOrderOptionsDB(t *testing.T) *gorm.DB {
 	if err := db.AutoMigrate(
 		&database.TenantProduct{}, &database.TenantProductPresentation{}, &database.TenantProductPresentationStock{},
 		&database.TenantProductSaleUnit{}, &database.TenantModifierGroup{}, &database.TenantModifierOption{},
-		&database.TenantProductModifierGroup{}, &database.TenantEcommerceOrder{},
+		&database.TenantProductModifierGroup{}, &database.TenantEcommerceOrder{}, &database.TenantEcommerceProductDiscount{}, &database.TenantCategory{},
 	); err != nil {
 		t.Fatal(err)
 	}

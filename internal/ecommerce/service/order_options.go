@@ -107,8 +107,15 @@ func (s *EcommerceService) ProductOptions(productID uint, showStock bool) (*Publ
 	if err != nil {
 		return nil, err
 	}
+	disc := s.discountFor(p.ID)
+	dp := func(price float64) float64 {
+		if disc == nil {
+			return price
+		}
+		return ApplyDiscount(disc.Mode, disc.Value, price)
+	}
 	out := &PublicProductOptions{
-		BasePrice:      p.SalePrice,
+		BasePrice:      dp(p.SalePrice),
 		Presentations:  []PublicPresentation{},
 		SaleUnits:      []PublicSaleUnit{},
 		ModifierGroups: []PublicModifierGroup{},
@@ -123,7 +130,7 @@ func (s *EcommerceService) ProductOptions(productID uint, showStock bool) (*Publ
 				hasBase = true
 			}
 			out.SaleUnits = append(out.SaleUnits, PublicSaleUnit{
-				ID: u.ID, Name: u.Name, Price: u.Price1, ConversionFactor: u.ConversionFactor, AllowFraction: u.AllowFraction,
+				ID: u.ID, Name: u.Name, Price: dp(u.Price1), ConversionFactor: u.ConversionFactor, AllowFraction: u.AllowFraction,
 			})
 		}
 		if !hasBase {
@@ -134,7 +141,7 @@ func (s *EcommerceService) ProductOptions(productID uint, showStock bool) (*Publ
 
 	if p.HasVariants {
 		for _, pr := range s.activePresentations(p.ID) {
-			item := PublicPresentation{ID: pr.ID, Name: pr.Name, SalePrice: pr.SalePrice}
+			item := PublicPresentation{ID: pr.ID, Name: pr.Name, SalePrice: dp(pr.SalePrice)}
 			if showStock && p.ManageStock {
 				var total float64
 				s.db.Model(&database.TenantProductPresentationStock{}).
@@ -247,6 +254,17 @@ func (s *EcommerceService) resolveOrderItem(it OrderItemInput) (OrderItemInput, 
 			GroupName: "Presentación", Type: "variant", GroupType: "variant",
 			OptionID: chosen.ID, OptionName: strings.TrimSpace(chosen.Name), ExtraPrice: chosen.SalePrice, Snapshot: true,
 		})
+	}
+
+	// Descuento de la tienda sobre el precio base elegido (base, presentación o unidad de venta).
+	// Los extras se suman DESPUÉS: no se descuentan.
+	if d := s.discountFor(p.ID); d != nil {
+		res.UnitPrice = ApplyDiscount(d.Mode, d.Value, res.UnitPrice)
+		for i := range snaps {
+			if snaps[i].Type == "variant" {
+				snaps[i].ExtraPrice = res.UnitPrice
+			}
+		}
 	}
 
 	if res.SaleUnitID == nil && p.HasModifiers {

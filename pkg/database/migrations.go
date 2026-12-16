@@ -1183,6 +1183,18 @@ type TenantEcommerceSettings struct {
 	UpdatedAt          time.Time `json:"updated_at"`
 }
 
+// TenantEcommerceProductDiscount descuento que SOLO aplica en la tienda virtual (no toca el precio
+// del producto ni el POS). Una fila por producto; quitar el descuento = borrar la fila (V209).
+// Mode: 'percent' (value = 0.01..99.99) | 'amount' (value = S/ a restar del precio).
+type TenantEcommerceProductDiscount struct {
+	ID        uint      `gorm:"primaryKey" json:"id"`
+	ProductID uint      `gorm:"not null;uniqueIndex" json:"product_id"`
+	Mode      string    `gorm:"size:10;not null" json:"mode"`
+	Value     float64   `gorm:"type:decimal(15,2);not null" json:"value"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 // TenantEcommerceSlider imagen del carrusel principal de la tienda pública.
 type TenantEcommerceSlider struct {
 	ID         uint           `gorm:"primaryKey" json:"id"`

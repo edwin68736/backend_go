@@ -43,6 +43,7 @@ func ApplyBaselineSchema(db *gorm.DB) error {
 		&TenantComboGroupItem{},
 		&TenantEcommerceSettings{},
 		&TenantEcommerceSlider{},
+		&TenantEcommerceProductDiscount{},
 		&TenantEcommerceOrder{},
 		&TenantSale{},
 		&TenantSaleItem{},
