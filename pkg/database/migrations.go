@@ -1172,6 +1172,10 @@ type TenantEcommerceSettings struct {
 	// HeroStyle: 'split' (texto + botón a la izquierda, imagen a la derecha) | 'image' (solo la
 	// imagen completa a todo el ancho, sin textos, botón ni degradado encima).
 	HeroStyle string `gorm:"column:hero_style;size:20;default:'split'" json:"hero_style"`
+	// NoticeEnabled/NoticeMessage: aviso que la tienda pública muestra en un modal al entrar,
+	// mientras esté activo y tenga mensaje (V208).
+	NoticeEnabled bool   `gorm:"column:notice_enabled;default:false" json:"notice_enabled"`
+	NoticeMessage string `gorm:"column:notice_message;type:text" json:"notice_message"`
 	// PaymentMethodsJSON medios de pago que se muestran al hacer el pedido (Yape, Plin, cuentas…).
 	// Informativo: ver service.PaymentMethod.
 	PaymentMethodsJSON string    `gorm:"column:payment_methods_json;type:text" json:"payment_methods_json"`

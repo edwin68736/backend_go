@@ -85,7 +85,21 @@ type UpdateSettingsInput struct {
 	CategoryStyle  *string
 	ShowStock      *bool
 	HeroStyle      *string
+	NoticeEnabled  *bool
+	NoticeMessage  *string
 	PaymentMethods *[]PaymentMethod
+}
+
+// MaxNoticeMessageLen largo máximo (en caracteres) del aviso de la tienda.
+const MaxNoticeMessageLen = 300
+
+// PublicNotice devuelve el aviso a mostrar en la tienda pública: solo si está activo y tiene texto.
+// Si no, "" (la tienda no muestra modal). Nunca expone el mensaje de un aviso desactivado.
+func PublicNotice(settings *database.TenantEcommerceSettings) string {
+	if settings == nil || !settings.NoticeEnabled {
+		return ""
+	}
+	return strings.TrimSpace(settings.NoticeMessage)
 }
 
 func (s *EcommerceService) UpdateSettings(input UpdateSettingsInput) (*database.TenantEcommerceSettings, error) {
@@ -139,6 +153,27 @@ func (s *EcommerceService) UpdateSettings(input UpdateSettingsInput) (*database.
 			return nil, fmt.Errorf("hero_style inválido: %q", v)
 		}
 		upd["hero_style"] = v
+	}
+	if input.NoticeMessage != nil {
+		v := strings.TrimSpace(*input.NoticeMessage)
+		if len([]rune(v)) > MaxNoticeMessageLen {
+			return nil, fmt.Errorf("el mensaje del aviso no puede superar %d caracteres", MaxNoticeMessageLen)
+		}
+		upd["notice_message"] = v
+	}
+	if input.NoticeEnabled != nil {
+		if *input.NoticeEnabled {
+			msg := ""
+			if input.NoticeMessage != nil {
+				msg = strings.TrimSpace(*input.NoticeMessage)
+			} else if cur, err := s.GetSettings(); err == nil {
+				msg = strings.TrimSpace(cur.NoticeMessage)
+			}
+			if msg == "" {
+				return nil, fmt.Errorf("escribe el mensaje del aviso para poder activarlo")
+			}
+		}
+		upd["notice_enabled"] = *input.NoticeEnabled
 	}
 	if input.PaymentMethods != nil {
 		ms, err := NormalizePaymentMethods(*input.PaymentMethods)

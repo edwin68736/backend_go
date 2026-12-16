@@ -48,19 +48,21 @@ func (h *EcommerceHandler) GetSettingsAPI(c fiber.Ctx) error {
 
 func (h *EcommerceHandler) UpdateSettingsAPI(c fiber.Ctx) error {
 	var body struct {
-		Enabled        *bool   `json:"enabled"`
-		StoreName      *string `json:"store_name"`
-		Tagline        *string `json:"tagline"`
-		Description    *string `json:"description"`
-		WhatsAppNumber *string `json:"whatsapp_number"` // "" = volver a heredar el teléfono general
-		TemplateKey    *string `json:"template_key"`
-		PrimaryColor   *string `json:"primary_color"`
-		SecondaryColor *string `json:"secondary_color"`
-		FontFamily     *string `json:"font_family"`
-		CardStyle      *string `json:"card_style"`
-		CategoryStyle  *string `json:"category_style"`
-		ShowStock      *bool   `json:"show_stock"`
-		HeroStyle      *string `json:"hero_style"`
+		Enabled        *bool                    `json:"enabled"`
+		StoreName      *string                  `json:"store_name"`
+		Tagline        *string                  `json:"tagline"`
+		Description    *string                  `json:"description"`
+		WhatsAppNumber *string                  `json:"whatsapp_number"` // "" = volver a heredar el teléfono general
+		TemplateKey    *string                  `json:"template_key"`
+		PrimaryColor   *string                  `json:"primary_color"`
+		SecondaryColor *string                  `json:"secondary_color"`
+		FontFamily     *string                  `json:"font_family"`
+		CardStyle      *string                  `json:"card_style"`
+		CategoryStyle  *string                  `json:"category_style"`
+		ShowStock      *bool                    `json:"show_stock"`
+		HeroStyle      *string                  `json:"hero_style"`
+		NoticeEnabled  *bool                    `json:"notice_enabled"`
+		NoticeMessage  *string                  `json:"notice_message"`
 		PaymentMethods *[]service.PaymentMethod `json:"payment_methods"`
 	}
 	if err := c.Bind().JSON(&body); err != nil {
@@ -79,6 +81,8 @@ func (h *EcommerceHandler) UpdateSettingsAPI(c fiber.Ctx) error {
 		CategoryStyle:  body.CategoryStyle,
 		ShowStock:      body.ShowStock,
 		HeroStyle:      body.HeroStyle,
+		NoticeEnabled:  body.NoticeEnabled,
+		NoticeMessage:  body.NoticeMessage,
 		PaymentMethods: body.PaymentMethods,
 	}
 	if body.WhatsAppNumber != nil {
@@ -367,6 +371,7 @@ func (h *EcommerceHandler) PublicSettingsAPI(c fiber.Ctx) error {
 		"category_style":       settings.CategoryStyle,
 		"show_stock":           settings.ShowStock,
 		"hero_style":           settings.HeroStyle,
+		"notice":               service.PublicNotice(settings),
 		"contact":              svc.ResolvePublicContact(settings),
 		"payment_methods":      service.EnabledPaymentMethods(settings.PaymentMethodsJSON),
 		"sliders":              sliders,
