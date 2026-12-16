@@ -574,6 +574,11 @@ func BuildPrintData(db *gorm.DB, sale *database.TenantSale, items []database.Ten
 			payable = pd.Fiscal.NetCollectible
 		}
 	}
+	// Autodetracción: el cliente paga el total al proveedor; lo cobrable es el total, no el neto fiscal.
+	// Sin esto un pago exacto aparecía como vuelto (total − neto).
+	if pd.Fiscal != nil && pd.Fiscal.HasDetraccion && detraccionsvc.NewService(db).SelfDetractionAmount(sale.ID) > 0 {
+		payable = sale.Total
+	}
 	if directPaidSum > payable+0.001 {
 		pd.ChangeAmount = money.CalcPaymentChange(directPaidSum, payable)
 	}
