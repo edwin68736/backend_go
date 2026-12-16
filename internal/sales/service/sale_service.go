@@ -718,6 +718,13 @@ func (s *SaleService) Create(input CreateSaleInput) (*database.TenantSale, error
 		if creditTarget <= 0.009 {
 			return nil, errors.New("el saldo a crédito debe ser mayor a cero; reduzca el pago directo o elija contado")
 		}
+		// Política de crédito del cliente (límite y mora). La conversión de una nota de venta ya existente no se revalida: esa deuda
+		// ya estaba contada y bloquearla dejaría la nota sin poder emitirse.
+		if !emitFromNV && contact != nil && creditCheck != nil {
+			if cerr := creditCheck(s.db, contact, money.RoundDisplay(salecurrency.TotalInPEN(currency, creditTarget, exchangeRate))); cerr != nil {
+				return nil, cerr
+			}
+		}
 		installments := input.CreditInstallments
 		if len(installments) == 0 && input.DueDate != nil {
 			installments = []CreditInstallmentInput{{
@@ -2510,6 +2517,15 @@ func claimCancellationTx(tx *gorm.DB, saleID uint) error {
 
 // cancelBeforeTxHook: solo para pruebas. Se ejecuta entre la lectura del estado de la venta y la transacción de anulación. nil en
 // producción.
+// CreditCheckFunc valida la política de crédito del cliente para una venta nueva a crédito (importe en SOLES). Lo registra el módulo
+// de cuentas por cobrar con RegisterCreditCheck: este paquete no puede importarlo (receivables ya importa sales).
+type CreditCheckFunc func(db *gorm.DB, contact *database.TenantContact, newCreditPEN float64) error
+
+var creditCheck CreditCheckFunc
+
+// RegisterCreditCheck enlaza la política de crédito. Sin registro (p. ej. tests de ventas aisladas) no se valida nada.
+func RegisterCreditCheck(f CreditCheckFunc) { creditCheck = f }
+
 var cancelBeforeTxHook func()
 
 func (s *SaleService) CancelNotaVenta(id uint, userID uint, reason string) error {

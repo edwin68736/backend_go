@@ -171,6 +171,9 @@ type contactBody struct {
 	EsAgenteDePercepcion            *bool               `json:"es_agente_de_percepcion"`
 	EsAgenteDePercepcionCombustible *bool               `json:"es_agente_de_percepcion_combustible"`
 	EsBuenContribuyente             *bool               `json:"es_buen_contribuyente"`
+	CreditLimit                     *float64            `json:"credit_limit"`
+	CreditDays                      *int                `json:"credit_days"`
+	CreditBlockOverdue              *bool               `json:"credit_block_overdue"`
 }
 
 func bodyToInput(b contactBody) service.ContactInput {
@@ -201,6 +204,9 @@ func bodyToInput(b contactBody) service.ContactInput {
 		EsAgenteDePercepcion:            b.EsAgenteDePercepcion,
 		EsAgenteDePercepcionCombustible: b.EsAgenteDePercepcionCombustible,
 		EsBuenContribuyente:             b.EsBuenContribuyente,
+		CreditLimit:                     b.CreditLimit,
+		CreditDays:                      b.CreditDays,
+		CreditBlockOverdue:              b.CreditBlockOverdue,
 	}
 }
 

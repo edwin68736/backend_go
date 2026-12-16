@@ -1,6 +1,7 @@
 package service
 
 import (
+	"math"
 	"tukifac/pkg/branchscope"
 	"errors"
 	"fmt"
@@ -128,6 +129,10 @@ type ContactInput struct {
 	EsAgenteDePercepcion            *bool
 	EsAgenteDePercepcionCombustible *bool
 	EsBuenContribuyente             *bool
+	// Política de crédito. nil = no cambiar (apps y pantallas antiguas no la mandan y no deben borrarla).
+	CreditLimit        *float64
+	CreditDays         *int
+	CreditBlockOverdue *bool
 }
 
 // NormalizeCountry deja el país en ISO alfa-2 en mayúsculas; lo que no es un código válido, y el Perú (el valor por defecto), quedan vacíos.
@@ -279,6 +284,9 @@ func (s *ContactService) Create(input ContactInput) (*database.TenantContact, er
 		EsAgenteDePercepcion:            boolOrDefault(input.EsAgenteDePercepcion, false),
 		EsAgenteDePercepcionCombustible: boolOrDefault(input.EsAgenteDePercepcionCombustible, false),
 		EsBuenContribuyente:             boolOrDefault(input.EsBuenContribuyente, false),
+		CreditLimit:                     creditLimitOrZero(input.CreditLimit),
+		CreditDays:                      creditDaysOrZero(input.CreditDays),
+		CreditBlockOverdue:              boolOrDefault(input.CreditBlockOverdue, false),
 		Active:                          true,
 	}
 
@@ -341,6 +349,15 @@ func (s *ContactService) Update(id uint, input ContactInput) error {
 		"es_agente_de_percepcion":             boolOrDefault(input.EsAgenteDePercepcion, false),
 		"es_agente_de_percepcion_combustible": boolOrDefault(input.EsAgenteDePercepcionCombustible, false),
 		"es_buen_contribuyente":               boolOrDefault(input.EsBuenContribuyente, false),
+	}
+	if input.CreditLimit != nil {
+		updates["credit_limit"] = creditLimitOrZero(input.CreditLimit)
+	}
+	if input.CreditDays != nil {
+		updates["credit_days"] = creditDaysOrZero(input.CreditDays)
+	}
+	if input.CreditBlockOverdue != nil {
+		updates["credit_block_overdue"] = *input.CreditBlockOverdue
 	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		dup, err := s.findDuplicateContact(tx, docType, docNumber, contactType, id)
@@ -498,6 +515,25 @@ func (s *ContactService) EnsureDefaultClient() (*database.TenantContact, error) 
 	}
 	_ = database.SetContactPrimaryAddress(s.db, contact.ID, contact.Address, contact.Ubigeo, contact.Country)
 	return contact, nil
+}
+
+// creditLimitOrZero: límite en soles; negativo o ausente = 0 (sin límite).
+func creditLimitOrZero(v *float64) float64 {
+	if v == nil || *v < 0 {
+		return 0
+	}
+	return math.Round(*v*100) / 100
+}
+
+// creditDaysOrZero: plazo en días, entre 0 y 365.
+func creditDaysOrZero(v *int) int {
+	if v == nil || *v < 0 {
+		return 0
+	}
+	if *v > 365 {
+		return 365
+	}
+	return *v
 }
 
 func boolOrDefault(v *bool, def bool) bool {

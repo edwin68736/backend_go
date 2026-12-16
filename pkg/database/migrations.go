@@ -1001,6 +1001,12 @@ type TenantContact struct {
 	EsAgenteDePercepcionCombustible bool           `gorm:"default:false" json:"es_agente_de_percepcion_combustible"`
 	EsBuenContribuyente             bool           `gorm:"default:false" json:"es_buen_contribuyente"`
 	IsDefaultWalkIn                 bool           `gorm:"default:false;index" json:"is_default_walkin"`
+	// Política de crédito del cliente (V207). CreditLimit en SOLES: 0 = sin límite. CreditDays: plazo habitual (informativo, lo ve
+	// quien vende y prellena el vencimiento). CreditBlockOverdue: no vender a crédito mientras tenga deuda vencida.
+	// Solo aplican a ventas NUEVAS a crédito; la deuda existente no se toca.
+	CreditLimit        float64 `gorm:"type:decimal(15,2);not null;default:0" json:"credit_limit"`
+	CreditDays         int     `gorm:"not null;default:0" json:"credit_days"`
+	CreditBlockOverdue bool    `gorm:"not null;default:false" json:"credit_block_overdue"`
 	Active                          bool           `gorm:"default:true" json:"active"`
 	CreatedAt                       time.Time      `json:"created_at"`
 	UpdatedAt                       time.Time      `json:"updated_at"`
