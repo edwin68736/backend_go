@@ -407,7 +407,7 @@ func (s *EcommerceService) PublicProducts(query string, categoryID uint, minPric
 		ExcludeCombos:            true, // v1: sin combos/configurables en la tienda pública
 		MinPrice:                 minPrice,
 		MaxPrice:                 maxPrice,
-		SortBy:                   "catalog", // agrupado por categoría, no por orden de registro
+		SortBy:                   s.storeSortBy(), // número de orden de la tienda; luego agrupado por categoría
 	}
 	if categoryID > 0 {
 		// Las categorías repetidas por nombre (una por sucursal) se ven como una sola en la tienda.

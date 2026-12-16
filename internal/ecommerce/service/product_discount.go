@@ -125,6 +125,7 @@ type AdminProductItem struct {
 	DiscountMode  string   `json:"discount_mode,omitempty"`
 	DiscountValue float64  `json:"discount_value,omitempty"`
 	FinalPrice    float64  `json:"final_price"`
+	StoreOrder    *int     `json:"store_order"` // posición en la tienda; null = sin número
 }
 
 // ListAdminProducts productos activos publicados en la tienda (mismo filtro que la tienda pública).
@@ -137,7 +138,7 @@ func (s *EcommerceService) ListAdminProducts(query string, categoryID uint, page
 	}
 	params := productservice.ProductListParams{
 		Query: query, ActiveOnly: true, ShowInDigitalCatalogOnly: true, ExcludeCombos: true,
-		SortBy: "name", SortDir: "asc", Limit: perPage, Offset: (page - 1) * perPage,
+		SortBy: s.storeSortBy(), Limit: perPage, Offset: (page - 1) * perPage,
 	}
 	if categoryID > 0 {
 		params.CategoryIDs = s.PublicCategoryIDsLike(categoryID)
@@ -151,12 +152,17 @@ func (s *EcommerceService) ListAdminProducts(query string, categoryID uint, page
 		ids = append(ids, r.ID)
 	}
 	discs := s.discountsByProduct(ids)
+	orders := s.storeOrdersByProduct(ids)
 	opts := s.productsWithOptions(ids)
 	out := make([]AdminProductItem, 0, len(rows))
 	for _, r := range rows {
 		it := AdminProductItem{
 			ID: r.ID, Code: r.Code, Name: r.Name, ImageURL: r.ImageURL, CategoryName: r.CategoryName,
 			SalePrice: r.SalePrice, MinPrice: r.MinPresentationPrice, HasOptions: opts[r.ID], FinalPrice: r.SalePrice,
+		}
+		if o, ok := orders[r.ID]; ok {
+			v := o
+			it.StoreOrder = &v
 		}
 		if d, ok := discs[r.ID]; ok {
 			it.DiscountMode, it.DiscountValue = d.Mode, d.Value

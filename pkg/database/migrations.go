@@ -1195,6 +1195,17 @@ type TenantEcommerceProductDiscount struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// TenantEcommerceProductOrder posición del producto en la tienda virtual (V210). Solo afecta el
+// orden de la tienda: los productos con número salen primero, de menor a mayor; el resto después
+// en el orden de siempre. Una fila por producto; sin número = sin fila.
+type TenantEcommerceProductOrder struct {
+	ID        uint      `gorm:"primaryKey" json:"id"`
+	ProductID uint      `gorm:"not null;uniqueIndex" json:"product_id"`
+	SortOrder int       `gorm:"not null" json:"sort_order"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 // TenantEcommerceSlider imagen del carrusel principal de la tienda pública.
 type TenantEcommerceSlider struct {
 	ID         uint           `gorm:"primaryKey" json:"id"`

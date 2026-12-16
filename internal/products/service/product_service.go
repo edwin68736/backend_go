@@ -305,6 +305,12 @@ func (s *ProductService) applyProductListOrder(q *gorm.DB, params ProductListPar
 		// categorías, con las sin categoría al final y los productos por nombre dentro de cada una.
 		q = q.Joins("LEFT JOIN tenant_categories ON tenant_categories.id = tenant_products.category_id")
 		return q.Order("(tenant_categories.id IS NULL) ASC, tenant_categories.sort_order ASC, tenant_categories.name ASC, tenant_products.name ASC, tenant_products.id ASC")
+	case "store_order":
+		// Tienda virtual: primero los productos con número de orden (de menor a mayor); el resto
+		// y los empates, en el orden de catálogo de siempre.
+		q = q.Joins("LEFT JOIN tenant_ecommerce_product_orders eo ON eo.product_id = tenant_products.id")
+		q = q.Joins("LEFT JOIN tenant_categories ON tenant_categories.id = tenant_products.category_id")
+		return q.Order("(eo.sort_order IS NULL) ASC, eo.sort_order ASC, (tenant_categories.id IS NULL) ASC, tenant_categories.sort_order ASC, tenant_categories.name ASC, tenant_products.name ASC, tenant_products.id ASC")
 	case "price":
 		return q.Order("tenant_products.sale_price " + dir + tie)
 	case "stock":

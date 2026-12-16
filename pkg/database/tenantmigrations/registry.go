@@ -181,6 +181,7 @@ var TenantMigrations = []TenantMigration{
 	V207ContactCreditPolicy{},
 	V208EcommerceNotice{},
 	V209EcommerceProductDiscount{},
+	V210EcommerceProductOrder{},
 }
 
 // ByVersion mapa versión → migración.

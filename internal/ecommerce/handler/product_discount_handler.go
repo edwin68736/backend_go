@@ -51,3 +51,21 @@ func (h *EcommerceHandler) ClearProductDiscountsAPI(c fiber.Ctx) error {
 	}
 	return c.JSON(fiber.Map{"cleared": n})
 }
+
+// SetProductOrderAPI fija el número de orden de un producto en la tienda (order null/vacío = sin número).
+func (h *EcommerceHandler) SetProductOrderAPI(c fiber.Ctx) error {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 32)
+	if err != nil || id == 0 {
+		return c.Status(400).JSON(fiber.Map{"error": "producto inválido"})
+	}
+	var body struct {
+		Order *int `json:"order"`
+	}
+	if err := c.Bind().JSON(&body); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "datos inválidos"})
+	}
+	if err := service.NewEcommerceService(db(c)).SetStoreOrder(uint(id), body.Order); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(fiber.Map{"success": true})
+}

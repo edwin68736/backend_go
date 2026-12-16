@@ -175,3 +175,76 @@ func TestProductOptions_DiscountedPrices(t *testing.T) {
 		t.Fatalf("%+v err=%v", o, err)
 	}
 }
+
+func TestStoreOrder_SetClearAndSortsStore(t *testing.T) {
+	db := setupOrderOptionsDB(t)
+	svc := NewEcommerceService(db)
+	a := discountedProduct(t, svc, "A-primero-alfabetico", 10)
+	b := discountedProduct(t, svc, "B", 10)
+	c := discountedProduct(t, svc, "C", 10)
+	d := discountedProduct(t, svc, "D", 10)
+
+	ord := func() []uint {
+		items, _, err := svc.PublicProducts("", 0, nil, nil, 1, 24, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := []uint{}
+		for _, it := range items {
+			ids = append(ids, it.ID)
+		}
+		return ids
+	}
+	eq := func(got []uint, want ...uint) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("got %v want %v", got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("got %v want %v", got, want)
+			}
+		}
+	}
+
+	// Sin números: orden de catálogo de siempre (por nombre).
+	eq(ord(), a.ID, b.ID, c.ID, d.ID)
+
+	n := func(v int) *int { return &v }
+	if err := svc.SetStoreOrder(d.ID, n(1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetStoreOrder(c.ID, n(2)); err != nil {
+		t.Fatal(err)
+	}
+	// Con número primero (1, 2); sin número después, en su orden de siempre.
+	eq(ord(), d.ID, c.ID, a.ID, b.ID)
+
+	// Reasignar actualiza la misma fila.
+	svc.SetStoreOrder(d.ID, n(5))
+	eq(ord(), c.ID, d.ID, a.ID, b.ID)
+	var cnt int64
+	db.Model(&database.TenantEcommerceProductOrder{}).Where("product_id = ?", d.ID).Count(&cnt)
+	if cnt != 1 {
+		t.Fatalf("filas=%d", cnt)
+	}
+
+	// Vista de administración refleja el número.
+	rows, _, _ := svc.ListAdminProducts("", 0, 1, 50)
+	if rows[0].ID != c.ID || rows[0].StoreOrder == nil || *rows[0].StoreOrder != 2 {
+		t.Fatalf("admin: %+v", rows[0])
+	}
+
+	// Quitar el número devuelve al orden normal.
+	svc.SetStoreOrder(d.ID, nil)
+	svc.SetStoreOrder(c.ID, nil)
+	eq(ord(), a.ID, b.ID, c.ID, d.ID)
+
+	// Validaciones.
+	if svc.SetStoreOrder(a.ID, n(0)) == nil || svc.SetStoreOrder(a.ID, n(MaxStoreOrder+1)) == nil {
+		t.Fatal("fuera de rango debe fallar")
+	}
+	if svc.SetStoreOrder(99999, n(1)) == nil {
+		t.Fatal("producto inexistente debe fallar")
+	}
+}
