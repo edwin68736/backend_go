@@ -61,10 +61,12 @@ func (s *SubscriptionService) List(params SubscriptionListParams) ([]Subscriptio
 	if params.BilledMonths > 0 {
 		q = q.Where("saas_subscriptions.billed_months = ?", params.BilledMonths)
 	}
-	if from, err := time.Parse("2006-01-02", params.EndDateFrom); err == nil {
+	// Día calendario en la hora del servidor (la misma con que el driver lee/escribe end_date): con time.Parse la fecha
+	// quedaba en UTC y al enviarla se desplazaba, filtrando por un día equivocado.
+	if from, err := time.ParseInLocation("2006-01-02", params.EndDateFrom, time.Local); err == nil {
 		q = q.Where("saas_subscriptions.end_date >= ?", from)
 	}
-	if to, err := time.Parse("2006-01-02", params.EndDateTo); err == nil {
+	if to, err := time.ParseInLocation("2006-01-02", params.EndDateTo, time.Local); err == nil {
 		q = q.Where("saas_subscriptions.end_date < ?", to.AddDate(0, 0, 1))
 	}
 	if strings.TrimSpace(params.Query) != "" {
