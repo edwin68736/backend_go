@@ -29,6 +29,8 @@ func RegisterRoutes(api fiber.Router) {
 
 	api.Get("/contacts/default", mod, loadRest, view, h.DefaultClientAPI)
 	api.Get("/contacts", mod, loadRest, view, h.SearchAPI)
+	// Perfil de cliente (ficha + compras + deuda). Antes de /contacts/:id no hace falta: tiene un segmento más.
+	api.Get("/contacts/:id/profile", mod, loadRest, view, h.ProfileAPI)
 	api.Get("/contacts/:id", mod, loadRest, view, h.GetAPI)
 	api.Post("/contacts", mod, loadRest, create, h.CreateAPI)
 	// Import masivo antes de /contacts/:id para que «bulk-import» no se lea como un id.
