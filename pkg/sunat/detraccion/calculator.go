@@ -141,7 +141,10 @@ func Evaluate(cat *CatalogProvider, in CalcInput) (CalcResult, error) {
 	}
 
 	rate := good.RatePercent
-	amount := money.RoundSunat(base * rate / 100)
+	// El monto a depositar se redondea al entero más próximo (0.50 o más sube): 20.52 → 21,
+	// 20.49 → 20. Solo afecta a este monto: el total y los subtotales de la venta no se tocan, por
+	// eso el neto a cobrar (total − detracción) puede quedar con decimales.
+	amount := RoundDetractionAmount(base * rate / 100)
 	saleTotal := money.RoundSunat(in.SaleTotalPEN)
 	if saleTotal <= 0 {
 		saleTotal = base

@@ -143,7 +143,7 @@ func TestCreate1001_SigueFuncionandoSinCambios(t *testing.T) {
 		BranchID: 1, UserID: 1, ContactID: &contactID, SeriesID: seriesID, DocType: "01",
 		IssueDate: time.Now(), Currency: "PEN", TaxConfig: tax.DefaultConfig(),
 		OperationTypeCode: "1001",
-		Payments:          []PaymentInput{{Method: "cash", Amount: 1132.8}},
+		Payments:          []PaymentInput{{Method: "cash", Amount: 1133}},
 		Items: []SaleItemInput{{
 			Description: "Servicio administrativo", Unit: "ZZ", Quantity: 1, UnitPrice: 1180,
 			IgvAffectationType: "10", PriceIncludesIgv: true,
@@ -158,7 +158,7 @@ func TestCreate1001_SigueFuncionandoSinCambios(t *testing.T) {
 	if err != nil || det == nil {
 		t.Fatalf("no se persistió detracción 1001: %v", err)
 	}
-	if det.DetractionAmountPen != 47.2 {
-		t.Errorf("detraction_amount_pen = %v, want 47.20 (sin cambios respecto al comportamiento previo)", det.DetractionAmountPen)
+	if det.DetractionAmountPen != 47 {
+		t.Errorf("detraction_amount_pen = %v, want 47 (sin cambios respecto al comportamiento previo)", det.DetractionAmountPen)
 	}
 }

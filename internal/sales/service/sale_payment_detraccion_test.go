@@ -39,7 +39,7 @@ func detractionEval1180(t *testing.T) sunatdet.CalcResult {
 func TestPrepareDetractionSalePayments_cashContado1180(t *testing.T) {
 	eval := detractionEval1180(t)
 	out, err := PrepareDetractionSalePayments(
-		[]PaymentInput{{Method: "cash", Amount: 1132.80}},
+		[]PaymentInput{{Method: "cash", Amount: 1133}},
 		1180,
 		eval,
 	)
@@ -49,10 +49,10 @@ func TestPrepareDetractionSalePayments_cashContado1180(t *testing.T) {
 	if len(out) != 2 {
 		t.Fatalf("expected 2 lines, got %d", len(out))
 	}
-	if out[0].Method != "cash" || out[0].Amount != 1132.80 {
+	if out[0].Method != "cash" || out[0].Amount != 1133 {
 		t.Fatalf("direct: %+v", out[0])
 	}
-	if out[1].Method != taxpayment.CodeDetraccionBN || out[1].Amount != 47.2 {
+	if out[1].Method != taxpayment.CodeDetraccionBN || out[1].Amount != 47 {
 		t.Fatalf("detraction: %+v", out[1])
 	}
 }
@@ -86,7 +86,7 @@ func TestPrepareDetractionSalePayments_mixedDirectMethods(t *testing.T) {
 	out, err := PrepareDetractionSalePayments(
 		[]PaymentInput{
 			{Method: "cash", Amount: 500},
-			{Method: "yape", Amount: 632.80},
+			{Method: "yape", Amount: 633},
 		},
 		1180,
 		eval,
@@ -106,7 +106,7 @@ func TestPrepareDetractionSalePayments_stripsClientDetractionLine(t *testing.T) 
 	eval := detractionEval1180(t)
 	out, err := PrepareDetractionSalePayments(
 		[]PaymentInput{
-			{Method: "cash", Amount: 1132.80},
+			{Method: "cash", Amount: 1133},
 			{Method: taxpayment.CodeDetraccionBN, Amount: 99},
 		},
 		1180,
@@ -119,8 +119,8 @@ func TestPrepareDetractionSalePayments_stripsClientDetractionLine(t *testing.T) 
 	for _, p := range out {
 		if taxpayment.IsDetractionCode(p.Method) {
 			detCount++
-			if p.Amount != 47.2 {
-				t.Fatalf("expected server calc 47.20, got %v", p.Amount)
+			if p.Amount != 47 {
+				t.Fatalf("expected server calc 47, got %v", p.Amount)
 			}
 		}
 	}
@@ -131,8 +131,8 @@ func TestPrepareDetractionSalePayments_stripsClientDetractionLine(t *testing.T) 
 
 func TestPrimaryDirectPaymentMethod_skipsDetraction(t *testing.T) {
 	got := PrimaryDirectPaymentMethod([]PaymentInput{
-		{Method: taxpayment.CodeDetraccionBN, Amount: 47.2},
-		{Method: "yape", Amount: 1132.80},
+		{Method: taxpayment.CodeDetraccionBN, Amount: 47},
+		{Method: "yape", Amount: 1133},
 	}, "cash")
 	if got != "yape" {
 		t.Fatalf("expected yape, got %q", got)
@@ -210,7 +210,7 @@ func TestRecordPayment_skipsDetractionBN(t *testing.T) {
 	}
 	sid := sess.ID
 	svc := cashbanksvc.NewCashBankService(db)
-	if err := svc.RecordPayment(nil, taxpayment.CodeDetraccionBN, 47.2, &sid, "F001-1", "Venta", nil, 1); err != nil {
+	if err := svc.RecordPayment(nil, taxpayment.CodeDetraccionBN, 47, &sid, "F001-1", "Venta", nil, 1); err != nil {
 		t.Fatal(err)
 	}
 	var cashCount int64

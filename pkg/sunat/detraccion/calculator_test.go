@@ -30,11 +30,11 @@ func TestEvaluateDetraccion1001(t *testing.T) {
 	if res.RatePercent != 4 {
 		t.Fatalf("expected 4%%, got %v", res.RatePercent)
 	}
-	if res.DetractionAmountPEN != 47.2 {
-		t.Fatalf("expected 47.20, got %v", res.DetractionAmountPEN)
+	if res.DetractionAmountPEN != 47 {
+		t.Fatalf("expected 47, got %v", res.DetractionAmountPEN)
 	}
-	if res.NetPayablePEN != 1132.8 {
-		t.Fatalf("expected net 1132.80, got %v", res.NetPayablePEN)
+	if res.NetPayablePEN != 1133 {
+		t.Fatalf("expected net 1133, got %v", res.NetPayablePEN)
 	}
 }
 
@@ -209,6 +209,32 @@ func TestListGoodsExcludesTransport(t *testing.T) {
 	for _, g := range goods {
 		if g.Code == "027" {
 			t.Fatal("027 should be excluded when exclude_transport")
+		}
+	}
+}
+
+// El monto se redondea al entero; el total de la venta NO se toca, así que el neto conserva decimales.
+func TestEvaluateDetraccion_RedondeaMontoSinTocarTotal(t *testing.T) {
+	cat, err := DefaultCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ total, wantDet, wantNet float64 }{
+		{1013, 41, 972},     // 40.52 → 41
+		{1012, 40, 972},     // 40.48 → 40
+		{1012.5, 41, 971.5}, // 40.50 → 41; neto con decimales
+		{1180, 47, 1133},    // 47.20 → 47
+	} {
+		res, err := Evaluate(cat, CalcInput{
+			OperationTypeCode: salecurrency.OpDetraccion, SunatDocCode: "01", Currency: salecurrency.CurrencyPEN,
+			GravadoTotalPEN: c.total, SaleTotalPEN: c.total, GoodCode: "014",
+			BankAccount: "0004-1234567890", PaymentMethodCode: "001",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.DetractionAmountPEN != c.wantDet || res.NetPayablePEN != c.wantNet {
+			t.Errorf("total %v → detracción %v neto %v; quiero %v / %v", c.total, res.DetractionAmountPEN, res.NetPayablePEN, c.wantDet, c.wantNet)
 		}
 	}
 }
