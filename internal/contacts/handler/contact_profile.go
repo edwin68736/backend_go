@@ -33,8 +33,20 @@ type DebtSummary struct {
 	SpotPending        float64    `json:"spot_pending"`
 	NextDueDate        *time.Time `json:"next_due_date,omitempty"`
 	MaxDaysOverdue     int        `json:"max_days_overdue"`
+	// Aging: saldo por tramos de atraso y moneda (un documento sin vencimiento cuenta como «por vencer»).
+	Aging []AgingCurrency `json:"aging"`
 	RateMissingCount   int64      `json:"rate_missing_count"`
 	RateEstimatedCount int64      `json:"rate_estimated_count"`
+}
+
+// AgingCurrency reparte el saldo directo de una moneda por días de atraso.
+type AgingCurrency struct {
+	Currency string  `json:"currency"`
+	NotDue   float64 `json:"not_due"`
+	D1to30   float64 `json:"d1_30"`
+	D31to60  float64 `json:"d31_60"`
+	D61to90  float64 `json:"d61_90"`
+	D90Plus  float64 `json:"d90_plus"`
 }
 
 // ProfileAccess dice qué secciones puede ver quien consulta (el frontend oculta el resto).
@@ -144,6 +156,7 @@ func buildDebtSummary(stmt *recservice.StatementResult, rows []recservice.Receiv
 		out.RateEstimatedCount = stmt.RateEstimatedCount
 	}
 	byCur := map[string]*DebtCurrency{}
+	aging := map[string]*AgingCurrency{}
 	for _, r := range rows {
 		if r.DirectDue <= 0 {
 			continue
@@ -167,6 +180,27 @@ func buildDebtSummary(stmt *recservice.StatementResult, rows []recservice.Receiv
 		} else if r.DueDate != nil {
 			due = r.DueDate
 		}
+		ag := aging[cur]
+		if ag == nil {
+			ag = &AgingCurrency{Currency: cur}
+			aging[cur] = ag
+		}
+		days := 0
+		if r.IsOverdue && due != nil && now.After(*due) {
+			days = int(now.Sub(*due).Hours() / 24)
+		}
+		switch {
+		case !r.IsOverdue:
+			ag.NotDue += r.DirectDue
+		case days <= 30:
+			ag.D1to30 += r.DirectDue
+		case days <= 60:
+			ag.D31to60 += r.DirectDue
+		case days <= 90:
+			ag.D61to90 += r.DirectDue
+		default:
+			ag.D90Plus += r.DirectDue
+		}
 		if r.IsOverdue {
 			d.Overdue += r.DirectDue
 			d.CountOverdue++
@@ -185,8 +219,78 @@ func buildDebtSummary(stmt *recservice.StatementResult, rows []recservice.Receiv
 		d.Overdue = round2(d.Overdue)
 		out.ByCurrency = append(out.ByCurrency, *d)
 	}
+	out.Aging = []AgingCurrency{}
+	for _, a := range aging {
+		a.NotDue, a.D1to30, a.D31to60, a.D61to90, a.D90Plus = round2(a.NotDue), round2(a.D1to30), round2(a.D31to60), round2(a.D61to90), round2(a.D90Plus)
+		out.Aging = append(out.Aging, *a)
+	}
+	sort.Slice(out.Aging, func(i, j int) bool { return out.Aging[i].Currency < out.Aging[j].Currency })
 	sort.Slice(out.ByCurrency, func(i, j int) bool { return out.ByCurrency[i].Currency < out.ByCurrency[j].Currency })
 	return out
 }
 
 func round2(v float64) float64 { return math.Round(v*100) / 100 }
+
+// GET /api/contacts/:id/activity?branch_id=
+//
+// Actividad del cliente para las pestañas del perfil: pagos recibidos, anticipos, cotizaciones, guías y productos más comprados.
+// Cada bloque exige el permiso de su módulo (un bloque sin permiso se omite, no da error). Mismas reglas de sucursal que /profile.
+func (h *ContactHandler) ActivityAPI(c fiber.Ctx) error {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 32)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "ID inválido"})
+	}
+	svc := service.NewContactService(db(c))
+	contact, err := svc.GetForProfile(uint(id))
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "No encontrado"})
+	}
+	if !middleware.ContactsScopeFrom(c).Allows(contactTypeOf(contact.Type), false) {
+		return contactAccessError(c, fiber.StatusForbidden)
+	}
+	if contactTypeOf(contact.Type) == "supplier" || contact.IsDefaultWalkIn {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "El perfil está disponible solo para clientes con nombre"})
+	}
+	claims, _ := c.Locals("tenant_claims").(*middleware.TenantClaims)
+	reqBranch, _ := strconv.ParseUint(c.Query("branch_id"), 10, 32)
+	branchID := branch.ResolveReadBranchFilter(c, uint(reqBranch))
+	tdb := db(c)
+	out := fiber.Map{"branch_id": branchID}
+	fail := func(err error) error {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	if hasModule(claims, "sales") && middleware.HasPermission(claims, "receivables.view") {
+		p, err := service.PaymentsFor(tdb, contact.ID, branchID, 50)
+		if err != nil {
+			return fail(err)
+		}
+		v, err := service.OpenVouchersFor(tdb, contact.ID)
+		if err != nil {
+			return fail(err)
+		}
+		out["payments"], out["prepayments"] = p, v
+	}
+	if hasModule(claims, "sales") && middleware.HasPermission(claims, "sales.view") {
+		t, err := service.TopProductsFor(tdb, contact.ID, branchID, 8)
+		if err != nil {
+			return fail(err)
+		}
+		out["top_products"] = t
+	}
+	if hasModule(claims, "sales") && middleware.HasPermission(claims, "quotations.view") {
+		q, err := service.QuotationsFor(tdb, contact.ID, branchID, 30)
+		if err != nil {
+			return fail(err)
+		}
+		out["quotations"] = q
+	}
+	if hasModule(claims, "despatch") && middleware.HasPermission(claims, "billing.despatch") {
+		d, err := service.DespatchesFor(tdb, contact.ID, branchID, 30)
+		if err != nil {
+			return fail(err)
+		}
+		out["despatches"] = d
+	}
+	return c.JSON(fiber.Map{"data": out})
+}

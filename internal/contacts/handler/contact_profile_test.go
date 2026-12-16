@@ -37,3 +37,29 @@ func TestBuildDebtSummary(t *testing.T) {
 		t.Fatalf("totales: %+v", d)
 	}
 }
+
+func TestBuildDebtSummary_Aging(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	ago := func(d int) *time.Time { t := now.AddDate(0, 0, -d); return &t }
+	later := now.AddDate(0, 0, 10)
+	rows := []recservice.ReceivableRow{
+		{Currency: "PEN", DirectDue: 10, IsOverdue: true, DueDate: ago(5)},   // 1-30
+		{Currency: "PEN", DirectDue: 20, IsOverdue: true, DueDate: ago(45)},  // 31-60
+		{Currency: "PEN", DirectDue: 30, IsOverdue: true, DueDate: ago(75)},  // 61-90
+		{Currency: "PEN", DirectDue: 40, IsOverdue: true, DueDate: ago(200)}, // +90
+		{Currency: "PEN", DirectDue: 50, DueDate: &later},                    // por vencer
+		{Currency: "PEN", DirectDue: 5},                                      // sin vencimiento: por vencer
+		{Currency: "USD", DirectDue: 7, IsOverdue: true, DueDate: ago(31)},   // 31-60 (USD aparte)
+	}
+	d := buildDebtSummary(nil, rows, now)
+	if len(d.Aging) != 2 {
+		t.Fatalf("aging: %+v", d.Aging)
+	}
+	pen := d.Aging[0]
+	if pen.D1to30 != 10 || pen.D31to60 != 20 || pen.D61to90 != 30 || pen.D90Plus != 40 || pen.NotDue != 55 {
+		t.Fatalf("PEN: %+v", pen)
+	}
+	if usd := d.Aging[1]; usd.Currency != "USD" || usd.D31to60 != 7 {
+		t.Fatalf("USD: %+v", usd)
+	}
+}
