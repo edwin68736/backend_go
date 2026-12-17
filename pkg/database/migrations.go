@@ -267,7 +267,10 @@ type SaasModule struct {
 	Implemented bool `gorm:"default:false" json:"implemented"`
 	// Requires: keys de módulos de los que depende (CSV). No se fusionan (se venden aparte), pero
 	// un plan que incluya este módulo debe incluir también sus requeridos. Ej. sales→cashbank.
-	Requires  string    `gorm:"size:255" json:"requires"`
+	Requires string `gorm:"size:255" json:"requires"`
+	// Product a qué producto pertenece el módulo: tukifac, tukichef o shared (default). Es un hecho
+	// del código (se sincroniza al arrancar); sirve para agrupar en el panel central.
+	Product   string    `gorm:"size:20;not null;default:'shared'" json:"product"`
 	SortOrder int       `gorm:"default:0" json:"sort_order"`
 	Active    bool      `gorm:"default:true" json:"active"`
 	CreatedAt time.Time `json:"created_at"`
@@ -527,13 +530,25 @@ type moduleCodeMeta struct {
 	Implemented bool
 	Requires    string // CSV de keys de las que depende (no se fusionan, se venden aparte)
 	Category    string
+	Product     string // tukifac | tukichef | shared ("" = shared)
 	SortOrder   int
+}
+
+func moduleProduct(m moduleCodeMeta) string {
+	if m.Product != "" {
+		return m.Product
+	}
+	return "shared"
 }
 
 // Módulos que separan subfunciones de `billing` (antes iban incluidas en él).
 const (
 	ModuleDespatch     = "despatch"      // guías de remisión + flota (transportistas, conductores, vehículos)
 	ModuleAdvancedDocs = "advanced_docs" // retenciones, percepciones y reversiones
+
+	// Subfunciones de Tukichef que se venden aparte (dependen de `restaurant`).
+	ModuleRestaurantSupplies = "restaurant_supplies" // insumos, recetas y compras de insumos
+	ModuleRestaurantDelivery = "restaurant_delivery" // delivery: empresas, repartidores y pedidos
 )
 
 func moduleDisplayName(m moduleCodeMeta) string {
@@ -553,7 +568,9 @@ var moduleCodeCatalog = []moduleCodeMeta{
 	{Key: "purchases", Implemented: true, Requires: "products,cashbank", Category: "core", SortOrder: 5},
 	{Key: "contacts", Implemented: true, Requires: "", Category: "core", SortOrder: 6},
 	{Key: "billing", Implemented: true, Requires: "", Category: "core", SortOrder: 7},
-	{Key: "restaurant", Implemented: true, Requires: "cashbank", Category: "vertical", SortOrder: 10},
+	{Key: "restaurant", Implemented: true, Requires: "cashbank", Category: "vertical", Product: "tukichef", SortOrder: 10},
+	{Key: ModuleRestaurantSupplies, Name: "Insumos y recetas", Description: "Insumos, recetas, compras de insumos y descuento de stock al vender", Icon: "chef-hat", Implemented: true, Requires: "restaurant", Category: "vertical", Product: "tukichef", SortOrder: 10},
+	{Key: ModuleRestaurantDelivery, Name: "Delivery", Description: "Empresas de delivery, repartidores y pedidos para llevar", Icon: "bike", Implemented: true, Requires: "restaurant", Category: "vertical", Product: "tukichef", SortOrder: 10},
 	{Key: "memberships", Implemented: true, Requires: "sales,cashbank", Category: "vertical", SortOrder: 11},
 	{Key: "ecommerce", Implemented: true, Requires: "products,sales", Category: "vertical", SortOrder: 12},
 	// No implementados (ocultos al tenant hasta que exista el código):
@@ -628,7 +645,7 @@ func SyncModuleCodeMetadata() error {
 		if err == gorm.ErrRecordNotFound {
 			if e := CentralDB.Create(&SaasModule{
 				Key: m.Key, Name: moduleDisplayName(m), Description: m.Description, Icon: m.Icon,
-				Implemented: m.Implemented, Requires: m.Requires, Category: m.Category, SortOrder: m.SortOrder, Active: true,
+				Implemented: m.Implemented, Requires: m.Requires, Category: m.Category, Product: moduleProduct(m), SortOrder: m.SortOrder, Active: true,
 			}).Error; e != nil {
 				return e
 			}
@@ -641,6 +658,7 @@ func SyncModuleCodeMetadata() error {
 			"implemented": m.Implemented,
 			"requires":    m.Requires,
 			"category":    m.Category,
+			"product":     moduleProduct(m),
 			"sort_order":  m.SortOrder,
 		}).Error; e != nil {
 			return e
@@ -760,6 +778,8 @@ func SeedCentral() error {
 				{PlanID: proPlan.ID, ModuleKey: "products"},
 				{PlanID: proPlan.ID, ModuleKey: "billing"},
 				{PlanID: proPlan.ID, ModuleKey: "restaurant"},
+				{PlanID: proPlan.ID, ModuleKey: ModuleRestaurantSupplies},
+				{PlanID: proPlan.ID, ModuleKey: ModuleRestaurantDelivery},
 				{PlanID: proPlan.ID, ModuleKey: "ecommerce"},
 			}
 			CentralDB.Create(&proModules)
@@ -3009,6 +3029,43 @@ func SeedTenant(db *gorm.DB, adminEmail, adminPassword, companyName, ruc, addres
 }
 
 // SeedPaymentMethodsIfEmpty y SeedPaymentMethodsCatalog están en payment_method_seed.go.
+
+// MigrateSplitRestaurantModules separa de `restaurant` los módulos `restaurant_supplies` y `restaurant_delivery`
+// (Fase 5 de la separación Tukifac/Tukichef). Hasta ahora iban incluidos en Tukichef, así que se otorgan a cada
+// plan y a cada tenant que YA tiene `restaurant`: nadie pierde acceso el día del despliegue. Después el superadmin
+// los desmarca en los planes que no los ofrecen. Una sola vez: la señal es que la fila de `restaurant_supplies`
+// aún no existe en saas_modules (la crea SyncModuleCodeMetadata justo después).
+func MigrateSplitRestaurantModules() error {
+	if CentralDB == nil {
+		return nil
+	}
+	var done int64
+	CentralDB.Model(&SaasModule{}).Where("`key` = ?", ModuleRestaurantSupplies).Count(&done)
+	if done > 0 {
+		return nil
+	}
+	return CentralDB.Transaction(func(tx *gorm.DB) error {
+		for _, key := range []string{ModuleRestaurantSupplies, ModuleRestaurantDelivery} {
+			if err := tx.Exec(`
+				INSERT INTO saas_plan_modules (plan_id, module_key, created_at)
+				SELECT pm.plan_id, ?, NOW() FROM saas_plan_modules pm
+				WHERE pm.module_key = 'restaurant'
+				  AND NOT EXISTS (SELECT 1 FROM saas_plan_modules x WHERE x.plan_id = pm.plan_id AND x.module_key = ?)
+			`, key, key).Error; err != nil {
+				return err
+			}
+			if err := tx.Exec(`
+				INSERT INTO tenant_modules (tenant_id, module_key, enabled, source, config_json, created_at, updated_at)
+				SELECT tm.tenant_id, ?, 1, tm.source, '{}', NOW(), NOW() FROM tenant_modules tm
+				WHERE tm.module_key = 'restaurant' AND tm.enabled = 1
+				  AND NOT EXISTS (SELECT 1 FROM tenant_modules x WHERE x.tenant_id = tm.tenant_id AND x.module_key = ?)
+			`, key, key).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
 
 // MigrateSplitDespatchModules separa de `billing` los módulos `despatch` (guías de remisión y flota) y
 // `advanced_docs` (retenciones, percepciones, reversiones). Hasta ahora todo eso iba incluido en facturación,

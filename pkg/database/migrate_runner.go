@@ -38,6 +38,9 @@ func RunCentralMigration() error {
 	if err := MigrateSplitDespatchModules(); err != nil {
 		return fmt.Errorf("split despatch modules: %w", err)
 	}
+	if err := MigrateSplitRestaurantModules(); err != nil {
+		return fmt.Errorf("split restaurant modules: %w", err)
+	}
 	if err := SyncModuleCodeMetadata(); err != nil {
 		return fmt.Errorf("sync module metadata: %w", err)
 	}

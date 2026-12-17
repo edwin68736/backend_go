@@ -2,6 +2,7 @@ package restaurant
 
 import (
 	"tukifac/internal/restaurant/handler"
+	"tukifac/pkg/database"
 	"tukifac/pkg/middleware"
 	"tukifac/pkg/restaurantperm"
 
@@ -18,6 +19,7 @@ func RegisterRoutes(api fiber.Router) {
 	)
 
 	manage := middleware.RequireRestaurantAdminOrTenantAdmin()
+	delivery := middleware.RequireModule(database.ModuleRestaurantDelivery)
 
 	r.Get("/session/permissions", h.SessionPermissions)
 
@@ -49,14 +51,14 @@ func RegisterRoutes(api fiber.Router) {
 	r.Get("/tables/:id/session", middleware.RequireRestaurantPerm(restaurantperm.TablesView), h.GetTableSession)
 
 	r.Get("/orders", middleware.RequireAnyRestaurantPerm(restaurantperm.TablesView, restaurantperm.KitchenView, restaurantperm.POSUse), h.ListOpenOrders)
-	r.Get("/delivery-companies", middleware.RequireRestaurantPerm(restaurantperm.DeliveryView), h.ListDeliveryCompanies)
-	r.Post("/delivery-companies", middleware.RequireRestaurantPerm(restaurantperm.ProductsManage), h.CreateDeliveryCompany)
-	r.Put("/delivery-companies/:id", middleware.RequireRestaurantPerm(restaurantperm.ProductsManage), h.UpdateDeliveryCompany)
-	r.Delete("/delivery-companies/:id", middleware.RequireRestaurantPerm(restaurantperm.ProductsManage), h.DeleteDeliveryCompany)
-	r.Get("/delivery-drivers", middleware.RequireRestaurantPerm(restaurantperm.DeliveryView), h.ListDeliveryDrivers)
-	r.Post("/delivery-drivers", middleware.RequireRestaurantPerm(restaurantperm.ProductsManage), h.CreateDeliveryDriver)
-	r.Put("/delivery-drivers/:id", middleware.RequireRestaurantPerm(restaurantperm.ProductsManage), h.UpdateDeliveryDriver)
-	r.Delete("/delivery-drivers/:id", middleware.RequireRestaurantPerm(restaurantperm.ProductsManage), h.DeleteDeliveryDriver)
+	r.Get("/delivery-companies", delivery, middleware.RequireRestaurantPerm(restaurantperm.DeliveryView), h.ListDeliveryCompanies)
+	r.Post("/delivery-companies", delivery, middleware.RequireRestaurantPerm(restaurantperm.ProductsManage), h.CreateDeliveryCompany)
+	r.Put("/delivery-companies/:id", delivery, middleware.RequireRestaurantPerm(restaurantperm.ProductsManage), h.UpdateDeliveryCompany)
+	r.Delete("/delivery-companies/:id", delivery, middleware.RequireRestaurantPerm(restaurantperm.ProductsManage), h.DeleteDeliveryCompany)
+	r.Get("/delivery-drivers", delivery, middleware.RequireRestaurantPerm(restaurantperm.DeliveryView), h.ListDeliveryDrivers)
+	r.Post("/delivery-drivers", delivery, middleware.RequireRestaurantPerm(restaurantperm.ProductsManage), h.CreateDeliveryDriver)
+	r.Put("/delivery-drivers/:id", delivery, middleware.RequireRestaurantPerm(restaurantperm.ProductsManage), h.UpdateDeliveryDriver)
+	r.Delete("/delivery-drivers/:id", delivery, middleware.RequireRestaurantPerm(restaurantperm.ProductsManage), h.DeleteDeliveryDriver)
 
 	r.Post("/sessions", middleware.RequireRestaurantPerm(restaurantperm.TablesOpen), h.OpenSession)
 	r.Get("/sessions/:id", middleware.RequireRestaurantPerm(restaurantperm.TablesView), h.GetSession)

@@ -63,7 +63,7 @@ func supplyApp(t *testing.T) (*fiber.App, *gorm.DB) {
 		c.Locals("user_id", uid)
 		c.Locals("active_branch_id", uint(1))
 		c.Locals("allowed_branch_ids", []uint{1})
-		c.Locals("tenant_claims", &middleware.TenantClaims{UserID: uid, RoleName: role, TenantSlug: t.Name(), TenantID: 9})
+		c.Locals("tenant_claims", &middleware.TenantClaims{UserID: uid, RoleName: role, TenantSlug: t.Name(), TenantID: 9, Modules: []string{"restaurant", "restaurant_supplies"}})
 		return c.Next()
 	})
 	r := app.Group("/restaurant", middleware.LoadRestaurantPermissions())

@@ -58,6 +58,10 @@ type supplyBody struct {
 
 // RequireRecipesEnabled corta las rutas de insumos mientras el superadmin no active el módulo (o la BD no esté migrada).
 func (h *RestaurantHandler) RequireRecipesEnabled(c fiber.Ctx) error {
+	// Además del interruptor del negocio, el plan debe incluir el módulo de insumos.
+	if claims, ok := c.Locals("tenant_claims").(*middleware.TenantClaims); !ok || claims == nil || !claimsHaveModule(claims, database.ModuleRestaurantSupplies) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "El módulo de insumos no está incluido en tu plan", "code": "module_not_in_plan", "module": database.ModuleRestaurantSupplies})
+	}
 	if gdb := db(c); gdb != nil && database.RecipesEnabled(gdb) && supplies.Ready(gdb) {
 		return c.Next()
 	}
@@ -507,4 +511,13 @@ func (h *RestaurantHandler) DeleteSupplyUnit(c fiber.Ctx) error {
 		return supplyBadRequest(c, err.Error())
 	}
 	return c.JSON(fiber.Map{"success": true})
+}
+
+func claimsHaveModule(claims *middleware.TenantClaims, key string) bool {
+	for _, m := range claims.Modules {
+		if m == key {
+			return true
+		}
+	}
+	return false
 }

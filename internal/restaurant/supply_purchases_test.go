@@ -3,6 +3,7 @@ package restaurant
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http/httptest"
 	"os"
@@ -130,11 +131,14 @@ func setupBuy(t *testing.T) *buyFixture {
 	f.app = fiber.New()
 	slug := fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano())
 	f.app.Use(func(c fiber.Ctx) error {
-		uids := map[string]uint{"supervisor": 2, "mozo": 3, "sincaja": 4, "sinmodulo": 2, "cocinero": 5}
+		uids := map[string]uint{"supervisor": 2, "mozo": 3, "sincaja": 4, "sinmodulo": 2, "sinplan": 2, "cocinero": 5}
 		uid := uids[c.Get("X-U")]
-		modules := []string{"restaurant", "purchases", "cashbank"}
+		modules := []string{"restaurant", "restaurant_supplies", "purchases", "cashbank"}
 		if c.Get("X-U") == "sinmodulo" {
-			modules = []string{"restaurant", "cashbank"}
+			modules = []string{"restaurant", "restaurant_supplies", "cashbank"}
+		}
+		if c.Get("X-U") == "sinplan" { // el plan no incluye insumos
+			modules = []string{"restaurant", "purchases", "cashbank"}
 		}
 		c.Locals("tenantDB", db)
 		c.Locals("user_id", uid)
@@ -492,5 +496,23 @@ func TestPurchaseVoidConcurrent(t *testing.T) {
 	qty, _ := f.stock()
 	if succeeded != 1 || qty != 50 || f.count(&database.TenantCashMovement{}, "type = ?", "income") != 1 {
 		t.Fatalf("anulaciones=%d stock=%v, quería 1 y 50 con un solo ingreso de caja", succeeded, qty)
+	}
+}
+
+// Sin el módulo restaurant_supplies en el plan, los insumos responden 403 module_not_in_plan aunque el negocio los tenga activados.
+func TestSupplies_requirePlanModule(t *testing.T) {
+	f := setupBuy(t)
+	req := httptest.NewRequest("GET", "/restaurant/supplies", nil)
+	req.Header.Set("X-U", "sinplan")
+	resp, err := f.app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 403 {
+		t.Fatalf("status %d, quería 403", resp.StatusCode)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(b), "module_not_in_plan") {
+		t.Errorf("respuesta: %s", b)
 	}
 }

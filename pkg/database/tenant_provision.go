@@ -31,7 +31,7 @@ func SeedDefaultTenantModules(central *gorm.DB, tenantID uint) error {
 		}
 	}
 	otherModules := []string{
-		"billing", "restaurant", "ecommerce", "hotel", "clinic", "transport",
+		"billing", "restaurant", ModuleRestaurantSupplies, ModuleRestaurantDelivery, "ecommerce", "hotel", "clinic", "transport",
 		"manufacturing", "memberships", "hr", "accounting", "bi", "fixedassets", "documents", "support",
 	}
 	for _, mod := range otherModules {

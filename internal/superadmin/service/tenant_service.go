@@ -220,8 +220,10 @@ func (s *TenantService) Create(input CreateTenantInput) (tenant *database.Tenant
 	}
 
 	if tenantrubro.IsGastronomico(rubro) {
-		if err = database.EnableTenantModule(s.db, tenant.ID, "restaurant"); err != nil {
-			return nil, fmt.Errorf("activando módulo restaurante: %w", err)
+		for _, key := range []string{"restaurant", database.ModuleRestaurantSupplies, database.ModuleRestaurantDelivery} {
+			if err = database.EnableTenantModule(s.db, tenant.ID, key); err != nil {
+				return nil, fmt.Errorf("activando módulo %s: %w", key, err)
+			}
 		}
 	}
 
