@@ -86,6 +86,13 @@ func (s *Service) computePermissionKeys(userID uint) ([]string, error) {
 		}
 		return nil, err
 	}
+	// Rol propio de Tukichef (V212/V213): sus permisos mandan sobre la plantilla por tipo. Si el rol ya no
+	// existe o no es de Tukichef, se cae a la plantilla (nunca se deja al personal sin acceso por un rol roto).
+	if st.RoleID != nil {
+		if _, rerr := s.loadRestaurantRole(*st.RoleID); rerr == nil {
+			return s.roleKeys(*st.RoleID)
+		}
+	}
 	f := staffFlags(&st)
 	flags := restaurantperm.StaffFlags{
 		CanCharge: f.CanCharge, CanDiscount: f.CanDiscount,
@@ -188,6 +195,10 @@ func (s *Service) UpsertStaffForUser(userID uint, employeeType string, pin strin
 		return err
 	}
 	st.UserID = userID
+	// Cambiar el tipo por la vía clásica suelta el rol propio: de lo contrario el rol seguiría mandando.
+	if !isNew && st.EmployeeType != employeeType {
+		st.RoleID = nil
+	}
 	st.EmployeeType = employeeType
 	st.IsActive = true
 	if flags.DisplayName != "" {
@@ -261,6 +272,8 @@ type CreateStaffUserInput struct {
 	StaffCode    string
 	DisplayName  string
 	BranchIDs    []uint
+	// RoleID rol propio de Tukichef (opcional; 0 = plantilla por tipo).
+	RoleID uint
 	// ReplaceDeleted: si el correo es de un usuario eliminado, libera ese correo (renombrando al
 	// eliminado, que conserva su historial) y crea un usuario nuevo. Sin esto CreateStaffUser
 	// devuelve *database.DeletedUserEmailError para que el cliente elija restaurar o crear nuevo.
@@ -340,6 +353,9 @@ func (s *Service) CreateStaffUser(in CreateStaffUserInput) (*StaffManagementItem
 		}
 		if err := txSvc.UpsertStaffForUser(user.ID, employeeType, in.Pin, flags); err != nil {
 			return err
+		}
+		if in.RoleID != 0 {
+			return txSvc.AssignRole(user.ID, in.RoleID)
 		}
 		return nil
 	})
@@ -438,6 +454,7 @@ type StaffManagementItem struct {
 	EmployeeType string   `json:"employee_type"`
 	DisplayName  string   `json:"display_name"`
 	StaffCode    string   `json:"staff_code"`
+	RoleID            *uint    `json:"role_id,omitempty"`
 	HasPin            bool     `json:"has_pin"`
 	StaffActive       bool     `json:"staff_active"`
 	ProfileComplete   bool     `json:"profile_complete"`
@@ -496,6 +513,7 @@ func (s *Service) ListStaffManagement(onlyDeleted bool) ([]StaffManagementItem, 
 			item.EmployeeType = st.EmployeeType
 			item.DisplayName = st.DisplayName
 			item.StaffCode = st.StaffCode
+			item.RoleID = st.RoleID
 			item.HasPin = strings.TrimSpace(st.PinHash) != ""
 			item.StaffActive = st.IsActive
 			item.ProfileComplete = st.IsActive && strings.TrimSpace(st.EmployeeType) != ""

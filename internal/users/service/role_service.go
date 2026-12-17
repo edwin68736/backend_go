@@ -19,7 +19,10 @@ func NewRoleService(db *gorm.DB) *RoleService {
 
 func (s *RoleService) List() ([]database.TenantRole, error) {
 	var roles []database.TenantRole
-	err := s.db.Order("name ASC").Find(&roles).Error
+	// Los roles propios de Tukichef (product='tukichef') se gestionan desde Tukichef; el rol operativo
+	// de sistema se sigue listando porque los usuarios PIN lo tienen asignado.
+	err := s.db.Where("product = ? OR name = ?", database.ProductTukifac, "Operativo Restaurante").
+		Order("name ASC").Find(&roles).Error
 	return roles, err
 }
 
@@ -27,6 +30,9 @@ func (s *RoleService) GetByID(id uint) (*database.TenantRole, error) {
 	var role database.TenantRole
 	if err := s.db.First(&role, id).Error; err != nil {
 		return nil, err
+	}
+	if role.Product == database.ProductTukichef && role.Name != "Operativo Restaurante" {
+		return nil, gorm.ErrRecordNotFound
 	}
 	return &role, nil
 }
@@ -45,6 +51,9 @@ func (s *RoleService) Create(name, description string) (*database.TenantRole, er
 }
 
 func (s *RoleService) Update(id uint, name, description string) error {
+	if _, err := s.GetByID(id); err != nil {
+		return err
+	}
 	return s.db.Model(&database.TenantRole{}).Where("id = ?", id).Updates(map[string]interface{}{
 		"name":        name,
 		"description": description,
@@ -56,6 +65,9 @@ func (s *RoleService) Delete(id uint) error {
 	if err := s.db.First(&role, id).Error; err != nil {
 		return err
 	}
+	if role.Product == database.ProductTukichef {
+		return errors.New("los roles de Tukichef se gestionan desde Tukichef")
+	}
 	if role.IsSystem {
 		return errors.New("no se puede eliminar un rol del sistema")
 	}
@@ -65,7 +77,7 @@ func (s *RoleService) Delete(id uint) error {
 // AllPermissions retorna todos los permisos disponibles.
 func (s *RoleService) AllPermissions() ([]database.TenantPermission, error) {
 	var perms []database.TenantPermission
-	err := s.db.Order("module ASC, action ASC").Find(&perms).Error
+	err := s.db.Where("product = ?", database.ProductTukifac).Order("module ASC, action ASC").Find(&perms).Error
 	return perms, err
 }
 

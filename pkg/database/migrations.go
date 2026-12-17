@@ -807,6 +807,8 @@ type TenantRole struct {
 	IsSystem    bool           `gorm:"default:false" json:"is_system"`
 	// Product ámbito del rol: ProductTukifac (ERP) o ProductTukichef (POS restaurante). V212.
 	Product   string         `gorm:"size:20;not null;default:'tukifac';index" json:"product"`
+	// BaseType tipo de empleado base de un rol Tukichef (admin, cashier, waiter, cook, driver...). V213.
+	BaseType  string         `gorm:"size:30" json:"base_type,omitempty"`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
 	DeletedAt   gorm.DeletedAt `gorm:"index" json:"-"`

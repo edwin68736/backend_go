@@ -41,6 +41,7 @@ func (h *RestaurantHandler) CreateStaffUser(c fiber.Ctx) error {
 		StaffCode    string `json:"staff_code"`
 		DisplayName  string `json:"display_name"`
 		BranchIDs    []uint `json:"branch_ids"`
+		RoleID       uint   `json:"role_id"`
 		// ReplaceDeleted: el correo es de un usuario eliminado y se quiere crear uno nuevo.
 		ReplaceDeleted bool `json:"replace_deleted"`
 	}
@@ -56,7 +57,7 @@ func (h *RestaurantHandler) CreateStaffUser(c fiber.Ctx) error {
 		Name: body.Name, Email: body.Email, Phone: body.Phone,
 		EmployeeType: body.EmployeeType, Pin: body.Pin,
 		StaffCode: body.StaffCode, DisplayName: body.DisplayName,
-		BranchIDs: body.BranchIDs, ReplaceDeleted: body.ReplaceDeleted,
+		BranchIDs: body.BranchIDs, ReplaceDeleted: body.ReplaceDeleted, RoleID: body.RoleID,
 	})
 	if err != nil {
 		if middleware.RespondQuotaError(c, err) {
@@ -129,6 +130,8 @@ func (h *RestaurantHandler) UpsertUserStaff(c fiber.Ctx) error {
 		KitchenAccess  bool   `json:"kitchen_access"`
 		DeliveryAccess bool   `json:"delivery_access"`
 		BranchIDs      []uint `json:"branch_ids"`
+		// RoleID: ausente = no tocar; 0 = volver a la plantilla por tipo; >0 = rol propio de Tukichef.
+		RoleID *uint `json:"role_id"`
 	}
 	if err := c.Bind().JSON(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "JSON inválido"})
@@ -147,6 +150,11 @@ func (h *RestaurantHandler) UpsertUserStaff(c fiber.Ctx) error {
 	svc := staff.New(db(c))
 	if err := svc.UpsertStaffForUser(id, body.EmployeeType, body.Pin, flags); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	if body.RoleID != nil {
+		if err := svc.AssignRole(id, *body.RoleID); err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		}
 	}
 	if len(body.BranchIDs) > 0 {
 		if err := svc.AssignUserBranches(id, body.BranchIDs); err != nil {
