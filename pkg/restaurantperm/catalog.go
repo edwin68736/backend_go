@@ -53,8 +53,8 @@ type SystemRole struct {
 // SystemRoles roles sembrados en cada tenant. Sus permisos son los de EmployeeTypeToKeys.
 var SystemRoles = []SystemRole{
 	{"Admin restaurante", "admin", "Acceso total a Tukichef"},
-	{"Supervisor", "supervisor", "Igual que administrador"},
-	{"Cajero", "cashier", "Caja, cobro y anulación de comandas"},
+	{"Supervisor de sala", "supervisor", "Igual que administrador"},
+	{"Cajero de restaurante", "cashier", "Caja, cobro y anulación de comandas"},
 	{"Mozo", "waiter", "Mesas y pedidos"},
 	{"Cocina", "cook", "Pantalla de cocina y recetas (lectura)"},
 	{"Repartidor", "driver", "Delivery"},

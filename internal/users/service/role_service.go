@@ -42,7 +42,7 @@ func (s *RoleService) Create(name, description string) (*database.TenantRole, er
 		return nil, errors.New("el nombre del rol es requerido")
 	}
 	var existing database.TenantRole
-	if err := s.db.Where("name = ?", name).First(&existing).Error; err == nil {
+	if err := s.db.Where("name = ? AND product = ?", name, database.ProductTukifac).First(&existing).Error; err == nil {
 		return nil, errors.New("ya existe un rol con ese nombre")
 	}
 	role := &database.TenantRole{Name: name, Description: description}
