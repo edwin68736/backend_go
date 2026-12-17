@@ -805,16 +805,26 @@ type TenantRole struct {
 	Name        string         `gorm:"size:100;not null" json:"name"`
 	Description string         `gorm:"size:255" json:"description"`
 	IsSystem    bool           `gorm:"default:false" json:"is_system"`
+	// Product ámbito del rol: ProductTukifac (ERP) o ProductTukichef (POS restaurante). V212.
+	Product   string         `gorm:"size:20;not null;default:'tukifac';index" json:"product"`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
 	DeletedAt   gorm.DeletedAt `gorm:"index" json:"-"`
 }
+
+// Ámbitos de producto de roles y permisos (V212).
+const (
+	ProductTukifac  = "tukifac"
+	ProductTukichef = "tukichef"
+)
 
 type TenantPermission struct {
 	ID     uint   `gorm:"primaryKey" json:"id"`
 	Module string `gorm:"size:100;not null" json:"module"`
 	Action string `gorm:"size:100;not null" json:"action"`
 	Label  string `gorm:"size:255" json:"label"`
+	// Product ámbito del permiso (V212). Por defecto el catálogo ERP.
+	Product string `gorm:"size:20;not null;default:'tukifac'" json:"product"`
 }
 
 type TenantRolePermission struct {
@@ -2816,6 +2826,8 @@ type TenantRestaurantStaff struct {
 	KitchenAccess  bool      `gorm:"default:false" json:"kitchen_access"`
 	DeliveryAccess bool      `gorm:"default:false" json:"delivery_access"`
 	LegacyWaiterID *uint     `gorm:"index" json:"legacy_waiter_id,omitempty"`
+	// RoleID rol Tukichef (tenant_roles.product='tukichef'). NULL = plantilla por employee_type (V212).
+	RoleID *uint `gorm:"index" json:"role_id,omitempty"`
 	Notes          string    `gorm:"type:text" json:"notes,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
