@@ -452,6 +452,7 @@ type StaffListItem struct {
 	StaffCode    string `json:"staff_code"`
 	IsActive     bool   `json:"is_active"`
 	HasPin       bool   `json:"has_pin"`
+	RoleID       *uint  `json:"role_id,omitempty"`
 }
 
 // StaffManagementItem usuario tenant con perfil restaurante opcional (pantalla Ajustes Tukichef).
@@ -566,6 +567,7 @@ func (s *Service) ListStaff() ([]StaffListItem, error) {
 			StaffCode:    st.StaffCode,
 			IsActive:     st.IsActive,
 			HasPin:       strings.TrimSpace(st.PinHash) != "",
+			RoleID:       st.RoleID,
 		})
 	}
 	return out, nil
