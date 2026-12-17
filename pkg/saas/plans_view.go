@@ -15,6 +15,7 @@ type PublicPlanView struct {
 	MaxUsers              int      `json:"max_users"`
 	MaxBranches           int      `json:"max_branches"`
 	MaxProducts           int      `json:"max_products"`
+	MaxStaff              int      `json:"max_staff"`
 	Modules               []string `json:"modules"`
 	// Cycles: los ciclos fijos (1/3/6/12 meses) habilitados para este plan, con su precio ya
 	// calculado (bruto y con descuento aplicado) — el tenant elige uno de acá al renovar por
@@ -45,6 +46,7 @@ func ListActivePlansView() ([]PublicPlanView, error) {
 			MaxUsers:              p.MaxUsers,
 			MaxBranches:           p.MaxBranches,
 			MaxProducts:           p.MaxProducts,
+			MaxStaff:              p.MaxStaff,
 			Modules:               []string{},
 		}
 		var pms []database.SaasPlanModule

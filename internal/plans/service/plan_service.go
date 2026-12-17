@@ -66,6 +66,8 @@ type CreatePlanInput struct {
 	MaxUsers    int `json:"max_users"`
 	MaxBranches int `json:"max_branches"`
 	MaxProducts int `json:"max_products"`
+	// MaxStaff personal de Tukichef: 0 = comparte MaxUsers, -1 = ilimitado, >0 = tope propio. nil = no tocar.
+	MaxStaff *int `json:"max_staff"`
 	// Cycles: descuento por cada uno de los 4 ciclos fijos (1/3/6/12 meses) que el tenant puede
 	// elegir al renovar por autoservicio. Sin entrada para un months, o vacío, ese ciclo queda
 	// sin descuento (precio pleno) pero sigue habilitado — ver saas.SyncPlanCycles.
@@ -88,6 +90,9 @@ func (s *PlanService) Create(input CreatePlanInput) (*database.SaasPlan, error) 
 		MaxBranches:           input.MaxBranches,
 		MaxProducts:           input.MaxProducts,
 	}
+	if input.MaxStaff != nil {
+		plan.MaxStaff = *input.MaxStaff
+	}
 	if err := database.CentralDB.Create(plan).Error; err != nil {
 		return nil, err
 	}
@@ -103,6 +108,9 @@ func (s *PlanService) Update(id uint, input CreatePlanInput) error {
 	}
 	if input.BillingCycle == "" {
 		input.BillingCycle = "monthly"
+	}
+	if input.MaxStaff != nil {
+		database.CentralDB.Model(&plan).Update("max_staff", *input.MaxStaff)
 	}
 	database.CentralDB.Model(&plan).Updates(map[string]interface{}{
 		"name": input.Name, "description": input.Description, "price": input.Price,

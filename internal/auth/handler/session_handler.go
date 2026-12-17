@@ -76,11 +76,12 @@ func (h *SessionHandler) GetModules(c fiber.Ctx) error {
 
 	// Uso actual en la BD del tenant (seats activos / productos vivos).
 	var usersUsed, branchesUsed, productsUsed int64
-	usersUsed = saas.CountSeatUsers(tdb)
+	limits := saas.TenantPlanLimits(claims.TenantID)
+	usersUsed = saas.SeatUsersFor(tdb, limits)
+	staffUsed := saas.CountStaffSeats(tdb)
 	tdb.Model(&database.TenantBranch{}).Where("active = ?", true).Count(&branchesUsed)
 	productsUsed = saas.CountProductSeats(tdb)
 
-	limits := saas.TenantPlanLimits(claims.TenantID)
 	type limitView struct {
 		Used      int64 `json:"used"`
 		Max       int   `json:"max"`
@@ -90,6 +91,11 @@ func (h *SessionHandler) GetModules(c fiber.Ctx) error {
 		"modules": modules,
 		"limits": fiber.Map{
 			"users":     limitView{Used: usersUsed, Max: limits.MaxUsers, Unlimited: limits.MaxUsers <= 0},
+			// Personal de Tukichef: con MaxStaff=0 comparte el tope de usuarios (y ya cuenta dentro de "users").
+			"staff": fiber.Map{
+				"used": staffUsed, "max": limits.MaxStaff, "separate": limits.MaxStaff != 0,
+				"unlimited": limits.MaxStaff < 0 || (limits.MaxStaff == 0 && limits.MaxUsers <= 0),
+			},
 			"branches":  limitView{Used: branchesUsed, Max: limits.MaxBranches, Unlimited: limits.MaxBranches <= 0},
 			"products":  limitView{Used: productsUsed, Max: limits.MaxProducts, Unlimited: limits.MaxProducts <= 0},
 			"documents": limitView{Max: limits.MaxDocuments, Unlimited: limits.UnlimitedDocuments},

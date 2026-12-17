@@ -322,8 +322,8 @@ func (s *Service) CreateStaffUser(in CreateStaffUserInput) (*StaffManagementItem
 
 	var createdUserID uint
 	err = s.db.Transaction(func(tx *gorm.DB) error {
-		// Los usuarios operativos de Tukichef también ocupan un cupo de usuarios del plan.
-		if err := saas.ReserveUserSeat(tx, s.tenantID); err != nil {
+		// Los usuarios operativos de Tukichef ocupan cupo: el de personal si el plan lo define, o el de usuarios.
+		if err := saas.ReserveStaffSeat(tx, s.tenantID); err != nil {
 			return err
 		}
 		txSvc := &Service{db: tx}
@@ -384,6 +384,9 @@ func (s *Service) ensureOperativeRestaurantRoleID() (uint, error) {
 	var role database.TenantRole
 	err := s.db.Where("name = ?", operativeRestaurantRoleName).First(&role).Error
 	if err == nil {
+		if role.Product != database.ProductTukichef { // creado antes de V212 / por otra vía
+			s.db.Model(&role).Update("product", database.ProductTukichef)
+		}
 		return role.ID, nil
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -393,6 +396,7 @@ func (s *Service) ensureOperativeRestaurantRoleID() (uint, error) {
 		Name:        operativeRestaurantRoleName,
 		Description: "Acceso operativo Tukichef (PIN). Sin permisos del panel ERP.",
 		IsSystem:    true,
+		Product:     database.ProductTukichef,
 	}
 	if err := s.db.Create(&role).Error; err != nil {
 		return 0, fmt.Errorf("rol operativo: %w", err)
@@ -671,7 +675,7 @@ func (s *Service) RestoreStaffUser(userID uint, in CreateStaffUserInput) (*Staff
 	}
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := saas.ReserveUserSeat(tx, s.tenantID); err != nil {
+		if err := saas.ReserveStaffSeat(tx, s.tenantID); err != nil {
 			return err
 		}
 		hasher := database.TenantUser{}

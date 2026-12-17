@@ -218,6 +218,10 @@ type SaasPlan struct {
 	MaxUsers    int       `gorm:"default:0" json:"max_users"`
 	MaxBranches int       `gorm:"default:0" json:"max_branches"`
 	MaxProducts int       `gorm:"default:0" json:"max_products"`
+	// MaxStaff tope de personal operativo de Tukichef (usuarios con rol de producto tukichef).
+	// 0 = comparte el tope MaxUsers (comportamiento histórico); -1 = ilimitado; >0 = tope propio y
+	// el personal deja de contar contra MaxUsers.
+	MaxStaff  int       `gorm:"default:0" json:"max_staff"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }

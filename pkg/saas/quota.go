@@ -16,6 +16,8 @@ type PlanLimits struct {
 	PlanID             uint   `json:"plan_id"`
 	PlanName           string `json:"plan_name"`
 	MaxUsers          int  `json:"max_users"`
+	// MaxStaff: 0 = el personal de Tukichef comparte MaxUsers; -1 = ilimitado; >0 = tope propio.
+	MaxStaff int `json:"max_staff"`
 	MaxBranches        int  `json:"max_branches"`
 	MaxProducts        int  `json:"max_products"`
 	MaxDocuments       int  `json:"max_documents"`
@@ -48,6 +50,7 @@ func TenantPlanLimitsDB(central *gorm.DB, tenantID uint) PlanLimits {
 		PlanID:             plan.ID,
 		PlanName:           plan.Name,
 		MaxUsers:          plan.MaxUsers,
+		MaxStaff:          plan.MaxStaff,
 		MaxBranches:        plan.MaxBranches,
 		MaxProducts:        plan.MaxProducts,
 		MaxDocuments:       plan.MonthlyDocumentsLimit,
@@ -67,6 +70,7 @@ const (
 	QuotaUsers    QuotaResource = "users"
 	QuotaBranches QuotaResource = "branches"
 	QuotaProducts QuotaResource = "products"
+	QuotaStaff    QuotaResource = "staff"
 )
 
 // QuotaError: crear un registro más superaría el tope del plan. El handler lo traduce a HTTP 402
@@ -83,7 +87,7 @@ func (e *QuotaError) Error() string {
 		return fmt.Sprintf("Tu plan %s permite hasta %d usuarios. Actualiza tu plan para agregar más.", e.PlanName, e.Max)
 	}
 	label := map[QuotaResource]string{
-		QuotaUsers: "usuarios", QuotaBranches: "sucursales", QuotaProducts: "productos",
+		QuotaUsers: "usuarios", QuotaStaff: "usuarios de Tukichef", QuotaBranches: "sucursales", QuotaProducts: "productos",
 	}[e.Resource]
 	if label == "" {
 		label = string(e.Resource)
@@ -107,7 +111,21 @@ func CheckCreateQuota(tenantDB *gorm.DB, tenantID uint, res QuotaResource) *Quot
 		if max <= 0 {
 			return nil
 		}
-		used = CountSeatUsers(tenantDB)
+		used = SeatUsersFor(tenantDB, limits)
+	case QuotaStaff:
+		if limits.MaxStaff < 0 {
+			return nil // ilimitado
+		}
+		if limits.MaxStaff == 0 { // comparte el tope de usuarios
+			max = limits.MaxUsers
+			if max <= 0 {
+				return nil
+			}
+			used = CountSeatUsers(tenantDB)
+		} else {
+			max = limits.MaxStaff
+			used = CountStaffSeats(tenantDB)
+		}
 	case QuotaBranches:
 		max = limits.MaxBranches
 		if max <= 0 {
@@ -161,6 +179,49 @@ func CountSeatUsers(tenantDB *gorm.DB) int64 {
 	var n int64
 	tenantDB.Model(&database.TenantUser{}).Where("active = ?", true).Count(&n)
 	return n
+}
+
+// operativeRoleIDs subconsulta de los roles de Tukichef (personal operativo).
+const operativeRoleIDs = "role_id IN (SELECT id FROM tenant_roles WHERE product = 'tukichef')"
+
+// CountStaffSeats cuenta el personal operativo de Tukichef (usuarios activos con rol de producto tukichef).
+func CountStaffSeats(tenantDB *gorm.DB) int64 {
+	var n int64
+	if !tenantDB.Migrator().HasColumn(&database.TenantRole{}, "product") {
+		return 0
+	}
+	tenantDB.Model(&database.TenantUser{}).Where("active = ?", true).Where(operativeRoleIDs).Count(&n)
+	return n
+}
+
+// SeatUsersFor usuarios que ocupan cupo MaxUsers: con tope de personal propio (MaxStaff != 0) el
+// personal operativo no cuenta aquí; sin él, cuentan todos (criterio histórico).
+func SeatUsersFor(tenantDB *gorm.DB, limits PlanLimits) int64 {
+	all := CountSeatUsers(tenantDB)
+	if limits.MaxStaff == 0 {
+		return all
+	}
+	return all - CountStaffSeats(tenantDB)
+}
+
+// ReserveStaffSeat como ReserveUserSeat pero para el alta de personal operativo de Tukichef.
+func ReserveStaffSeat(tx *gorm.DB, tenantID uint) error {
+	if tx == nil || tenantID == 0 {
+		return nil
+	}
+	limits := TenantPlanLimits(tenantID)
+	if limits.MaxStaff < 0 || (limits.MaxStaff == 0 && limits.MaxUsers <= 0) {
+		return nil
+	}
+	var first uint
+	if err := tx.Unscoped().Model(&database.TenantUser{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id").Order("id ASC").Limit(1).Scan(&first).Error; err != nil {
+		return err
+	}
+	if q := CheckCreateQuota(tx, tenantID, QuotaStaff); q != nil {
+		return q
+	}
+	return nil
 }
 
 // ReserveUserSeat debe llamarse DENTRO de la transacción que crea o reactiva un usuario. Toma un
