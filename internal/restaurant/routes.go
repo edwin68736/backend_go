@@ -70,9 +70,10 @@ func RegisterRoutes(api fiber.Router) {
 	r.Post("/table-orders/:id/printed", middleware.RequireRestaurantPerm(restaurantperm.TablesOpen), h.MarkTableOrderPrinted)
 	r.Post("/sessions/:id/bill", middleware.RequireRestaurantPerm(restaurantperm.OrdersCharge), h.BillSession)
 	// Checkout compuesto del POS de venta rápida (Open+AddOrder+Bill en 1 request).
-	// Exige los mismos permisos que las operaciones que compone: TablesOpen + OrdersCharge.
+	// Exige cobrar (OrdersCharge) y poder iniciar la venta: abrir mesas (TablesOpen) o usar el POS rápido (POSUse). Un rol propio con
+	// POS rápido y cobro, sin mesas, debe poder cobrar en el POS (antes fallaba recién al finalizar la venta).
 	r.Post("/pos/checkout",
-		middleware.RequireRestaurantPerm(restaurantperm.TablesOpen),
+		middleware.RequireAnyRestaurantPerm(restaurantperm.TablesOpen, restaurantperm.POSUse),
 		middleware.RequireRestaurantPerm(restaurantperm.OrdersCharge),
 		h.POSCheckout)
 	r.Post("/sessions/:id/close", middleware.RequireRestaurantPerm(restaurantperm.OrdersCharge), h.CloseSession)
