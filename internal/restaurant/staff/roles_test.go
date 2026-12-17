@@ -1,6 +1,7 @@
 package staff
 
 import (
+	"fmt"
 	"sort"
 	"testing"
 
@@ -103,8 +104,20 @@ func TestRoles_customCRUDRules(t *testing.T) {
 			sys = it.ID
 		}
 	}
-	if _, err := svc.UpdateRole(sys, "n", "", "cook", nil); err != ErrRoleSystem {
-		t.Errorf("sistema no editable: %v", err)
+	// Un rol de sistema ahora es editable, pero solo en permisos: nombre y tipo base son fijos.
+	before, _ := svc.getRoleItem(sys)
+	got, err := svc.UpdateRole(sys, "otro nombre", "", "driver", []string{restaurantperm.KitchenView})
+	if err != nil {
+		t.Fatalf("sistema editable: %v", err)
+	}
+	if got.Name != before.Name || got.BaseType != before.BaseType || len(got.Permissions) != 1 || !got.Modified {
+		t.Errorf("solo debían cambiar los permisos: %+v", got)
+	}
+	if rest, err := svc.RestoreSystemRole(sys); err != nil || rest.Modified {
+		t.Errorf("restaurar: %v %+v", err, rest)
+	}
+	if _, err := svc.RestoreSystemRole(r.ID); err != ErrRoleNotSystem {
+		t.Errorf("solo se restauran los de sistema: %v", err)
 	}
 	if err := svc.DeleteRole(sys); err != ErrRoleSystem {
 		t.Errorf("sistema no borrable: %v", err)
@@ -116,12 +129,12 @@ func TestRoles_customCRUDRules(t *testing.T) {
 	if err := svc.DeleteRole(r.ID); err != ErrRoleInUse {
 		t.Errorf("en uso: %v", err)
 	}
-	// Cambiar el tipo por la vía clásica suelta el rol.
+	// Cambiar el tipo por la vía clásica suelta el rol propio y pasa al rol de sistema del nuevo tipo.
 	_ = svc.UpsertStaffForUser(u.ID, "waiter", "", UpsertFlags{})
 	var st database.TenantRestaurantStaff
 	db.Where("user_id = ?", u.ID).First(&st)
-	if st.RoleID != nil {
-		t.Error("role_id debe quedar NULL al cambiar el tipo")
+	if st.RoleID == nil || *st.RoleID == r.ID {
+		t.Errorf("debe quedar con el rol de sistema del tipo: %v", st.RoleID)
 	}
 	if err := svc.DeleteRole(r.ID); err != nil {
 		t.Errorf("sin uso se borra: %v", err)
@@ -152,5 +165,46 @@ func TestERPRoleService_isolatedFromTukichef(t *testing.T) {
 	}
 	if err := erp.Delete(r.ID); err == nil {
 		t.Error("ERP no debe borrar rol Tukichef")
+	}
+}
+
+// Editar un rol de sistema cambia lo que ven TODAS las personas con ese rol; el administrador no puede
+// quedarse sin «Administrar el restaurante»; quien no tiene rol usa el rol de sistema de su tipo.
+func TestSystemRoleEditsApplyToStaff(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&database.TenantUser{}, &database.TenantRole{}, &database.TenantPermission{}, &database.TenantRolePermission{},
+		&database.TenantRestaurantStaff{}, &database.TenantRestaurantSetting{}); err != nil {
+		t.Fatal(err)
+	}
+	svc := New(db)
+	items, err := svc.ListRoles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]uint{}
+	for _, it := range items {
+		ids[it.BaseType] = it.ID
+	}
+	// Mozo sin fila de rol (como una fila vieja): usa el rol de sistema «Mozo» de la BD.
+	db.Create(&database.TenantRestaurantStaff{UserID: 7, EmployeeType: "waiter", IsActive: true})
+	keys, _ := svc.computePermissionKeys(7)
+	if keySetID(keys) != keySetID(restaurantperm.SystemRoleKeys("waiter")) {
+		t.Fatalf("mozo sin rol: %v", keys)
+	}
+	if _, err := svc.UpdateRole(ids["waiter"], "", "", "", []string{restaurantperm.TablesView}); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ = svc.computePermissionKeys(7)
+	if len(keys) != 1 || keys[0] != restaurantperm.TablesView {
+		t.Errorf("la edición del rol debe aplicarse al personal: %v", keys)
+	}
+	if _, err := svc.UpdateRole(ids["admin"], "", "", "", []string{restaurantperm.TablesView}); err != ErrRoleKeepManage {
+		t.Errorf("el admin debe conservar s.m: %v", err)
+	}
+	if err := svc.DeleteRole(ids["waiter"]); err != ErrRoleSystem {
+		t.Errorf("los de sistema no se borran: %v", err)
 	}
 }

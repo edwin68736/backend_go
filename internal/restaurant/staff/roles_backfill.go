@@ -73,16 +73,10 @@ func BackfillStaffRoles(db *gorm.DB) (BackfillResult, error) {
 				res.Skipped++
 				continue
 			}
-			before, err := svc.computePermissionKeys(st.UserID)
-			if err != nil {
-				return err
-			}
-			if !st.IsActive {
-				// Inactivo: computePermissionKeys no lo ve; se calcula con la misma plantilla.
-				f := staffFlags(st)
-				before = restaurantperm.EmployeeTypeToKeys(et, restaurantperm.StaffFlags{CanCharge: f.CanCharge,
-					CanDiscount: f.CanDiscount, CanOpenTable: f.CanOpenTable, KitchenAccess: f.KitchenAccess, DeliveryAccess: f.DeliveryAccess})
-			}
+			// «Antes» = lo que daba la plantilla heredada por tipo y flags (ya no es el camino en vivo).
+			f := staffFlags(st)
+			before := restaurantperm.EmployeeTypeToKeys(et, restaurantperm.StaffFlags{CanCharge: f.CanCharge,
+				CanDiscount: f.CanDiscount, CanOpenTable: f.CanOpenTable, KitchenAccess: f.KitchenAccess, DeliveryAccess: f.DeliveryAccess})
 			want := keySetID(before)
 			roleID := base.id
 			if want != base.set {
@@ -110,14 +104,12 @@ func BackfillStaffRoles(db *gorm.DB) (BackfillResult, error) {
 			if err := tx.Model(&database.TenantRestaurantStaff{}).Where("id = ?", st.ID).UpdateColumn("role_id", roleID).Error; err != nil {
 				return err
 			}
-			if st.IsActive {
-				after, err := svc.computePermissionKeys(st.UserID)
-				if err != nil {
-					return err
-				}
-				if keySetID(after) != want {
-					return fmt.Errorf("persona %d: los permisos cambiarían al asignar el rol (antes %s, después %s)", st.UserID, want, keySetID(after))
-				}
+			after, err := svc.roleKeys(roleID)
+			if err != nil {
+				return err
+			}
+			if keySetID(after) != want {
+				return fmt.Errorf("persona %d: los permisos cambiarían al asignar el rol (antes %s, después %s)", st.UserID, want, keySetID(after))
 			}
 			res.Assigned++
 		}

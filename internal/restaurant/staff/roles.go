@@ -21,6 +21,8 @@ type RoleItem struct {
 	IsSystem    bool     `json:"is_system"`
 	Permissions []string `json:"permissions"`
 	StaffCount  int64    `json:"staff_count"`
+	// Modified: rol de sistema con permisos distintos a los originales (se puede restaurar).
+	Modified bool `json:"modified"`
 }
 
 var (
@@ -29,7 +31,48 @@ var (
 	ErrRoleInUse     = errors.New("el rol está asignado a personal activo")
 	ErrRoleBaseType  = errors.New("tipo base no válido (cashier, waiter, cook o driver)")
 	ErrRoleNameEmpty = errors.New("el nombre del rol es requerido")
+	ErrRoleKeepManage = errors.New("este rol debe conservar «Administrar el restaurante»: sin él nadie podría gestionar Tukichef")
+	ErrRoleNotSystem = errors.New("solo los roles del sistema se pueden restaurar")
 )
+
+// systemRoleIDForType rol de sistema Tukichef cuyo tipo base es et (siembra el catálogo si falta).
+func (s *Service) systemRoleIDForType(et string) (uint, bool, error) {
+	name := ""
+	for _, sr := range restaurantperm.SystemRoles {
+		if sr.BaseType == et {
+			name = sr.Name
+		}
+	}
+	if name == "" {
+		return 0, false, nil
+	}
+	var r database.TenantRole
+	err := s.db.Where("name = ? AND product = ?", name, database.ProductTukichef).First(&r).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if serr := SeedRestaurantRoles(s.db); serr != nil {
+			return 0, false, serr
+		}
+		err = s.db.Where("name = ? AND product = ?", name, database.ProductTukichef).First(&r).Error
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	return r.ID, true, nil
+}
+
+// assignSystemRoleOfType fija en la fila de personal el rol de sistema de su tipo (no toca tipo ni flags).
+func (s *Service) assignSystemRoleOfType(staffID uint, et string) error {
+	id, ok, err := s.systemRoleIDForType(et)
+	if err != nil || !ok {
+		return err
+	}
+	return s.db.Model(&database.TenantRestaurantStaff{}).Where("id = ?", staffID).UpdateColumn("role_id", id).Error
+}
+
+// requiresManagePerm el rol de administrador de sistema no puede quedarse sin s.m.
+func requiresManagePerm(r *database.TenantRole) bool {
+	return r.IsSystem && (r.BaseType == "admin")
+}
 
 // roleKeys claves cortas de un rol Tukichef leídas de tenant_role_permissions.
 func (s *Service) roleKeys(roleID uint) ([]string, error) {
@@ -88,8 +131,9 @@ func (s *Service) ListRoles() ([]RoleItem, error) {
 		}
 		var n int64
 		s.db.Model(&database.TenantRestaurantStaff{}).Where("role_id = ? AND is_active = ?", r.ID, true).Count(&n)
+		modified := r.IsSystem && keySetID(keys) != keySetID(restaurantperm.SystemRoleKeys(r.BaseType))
 		out = append(out, RoleItem{ID: r.ID, Name: r.Name, Description: r.Description, BaseType: r.BaseType,
-			IsSystem: r.IsSystem, Permissions: keys, StaffCount: n})
+			IsSystem: r.IsSystem, Permissions: keys, StaffCount: n, Modified: modified})
 	}
 	return out, nil
 }
@@ -199,7 +243,21 @@ func (s *Service) UpdateRole(id uint, name, description, baseType string, keys [
 		return nil, err
 	}
 	if r.IsSystem {
-		return nil, ErrRoleSystem
+		// Roles de sistema: solo cambian los permisos. Nombre, descripción y tipo base (estación de PIN) son fijos.
+		if requiresManagePerm(r) {
+			ok := false
+			for _, k := range keys {
+				ok = ok || k == restaurantperm.SettingsManage
+			}
+			if !ok {
+				return nil, ErrRoleKeepManage
+			}
+		}
+		if err := s.db.Transaction(func(tx *gorm.DB) error { return s.setRoleKeys(tx, id, keys) }); err != nil {
+			return nil, err
+		}
+		_ = s.BumpPermCacheVersion()
+		return s.getRoleItem(id)
 	}
 	name = strings.TrimSpace(name)
 	baseType = normalizeEmployeeType(baseType)
@@ -261,7 +319,12 @@ func (s *Service) DeleteRole(id uint) error {
 // Fija employee_type = tipo base del rol y recalcula los flags de acceso.
 func (s *Service) AssignRole(userID, roleID uint) error {
 	if roleID == 0 {
-		if err := s.db.Model(&database.TenantRestaurantStaff{}).Where("user_id = ?", userID).Update("role_id", nil).Error; err != nil {
+		// Volver al rol «de fábrica» de su tipo (ya no existe la plantilla sin rol).
+		var st database.TenantRestaurantStaff
+		if err := s.db.Where("user_id = ?", userID).First(&st).Error; err != nil {
+			return err
+		}
+		if err := s.assignSystemRoleOfType(st.ID, normalizeEmployeeType(st.EmployeeType)); err != nil {
 			return err
 		}
 		return s.BumpPermCacheVersion()
@@ -296,4 +359,22 @@ func (s *Service) AssignRole(userID, roleID uint) error {
 		return errors.New("el usuario no tiene perfil de restaurante")
 	}
 	return s.BumpPermCacheVersion()
+}
+
+// RestoreSystemRole devuelve un rol de sistema a sus permisos originales.
+func (s *Service) RestoreSystemRole(id uint) (*RoleItem, error) {
+	r, err := s.loadRestaurantRole(id)
+	if err != nil {
+		return nil, err
+	}
+	if !r.IsSystem {
+		return nil, ErrRoleNotSystem
+	}
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		return s.setRoleKeys(tx, id, restaurantperm.SystemRoleKeys(r.BaseType))
+	}); err != nil {
+		return nil, err
+	}
+	_ = s.BumpPermCacheVersion()
+	return s.getRoleItem(id)
 }

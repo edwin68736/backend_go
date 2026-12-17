@@ -33,7 +33,7 @@ func setupStaffQuotaDB(t *testing.T, maxUsers int) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&database.TenantUser{}, &database.TenantRole{}, &database.TenantBranch{}, &database.TenantUserBranch{}, &database.TenantRestaurantStaff{}, &database.TenantRestaurantSetting{}); err != nil {
+	if err := db.AutoMigrate(&database.TenantUser{}, &database.TenantRole{}, &database.TenantPermission{}, &database.TenantRolePermission{}, &database.TenantBranch{}, &database.TenantUserBranch{}, &database.TenantRestaurantStaff{}, &database.TenantRestaurantSetting{}); err != nil {
 		t.Fatal(err)
 	}
 	db.Create(&database.TenantBranch{Name: "Principal", IsMain: true, Active: true})

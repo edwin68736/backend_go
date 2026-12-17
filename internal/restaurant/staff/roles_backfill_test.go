@@ -41,13 +41,12 @@ func TestBackfillStaffRoles_keepsEffectivePermissions(t *testing.T) {
 	mk(11, "desconocido", false, true)
 
 	svc := New(db)
+	// Permisos de la plantilla heredada (tipo + flags) antes de asignar roles.
 	before := map[uint]string{}
 	for uid := uint(1); uid <= 9; uid++ {
-		k, err := svc.computePermissionKeys(uid)
-		if err != nil {
-			t.Fatal(err)
-		}
-		before[uid] = keySetID(k)
+		var st database.TenantRestaurantStaff
+		db.Where("user_id = ?", uid).First(&st)
+		before[uid] = keySetID(restaurantperm.EmployeeTypeToKeys(normalizeEmployeeType(st.EmployeeType), restaurantperm.StaffFlags{CanCharge: st.CanCharge}))
 	}
 
 	for pass := 0; pass < 2; pass++ {

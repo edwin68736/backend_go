@@ -71,6 +71,19 @@ func (h *RestaurantHandler) UpdateRole(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"success": true, "data": item})
 }
 
+// POST /api/restaurant/roles/:id/restore — roles de sistema a sus permisos originales
+func (h *RestaurantHandler) RestoreRole(c fiber.Ctx) error {
+	id, err := parseID(c)
+	if err != nil {
+		return err
+	}
+	item, err := staff.New(db(c)).RestoreSystemRole(id)
+	if err != nil {
+		return c.Status(roleErrStatus(err)).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(fiber.Map{"success": true, "data": item})
+}
+
 // DELETE /api/restaurant/roles/:id
 func (h *RestaurantHandler) DeleteRole(c fiber.Ctx) error {
 	id, err := parseID(c)

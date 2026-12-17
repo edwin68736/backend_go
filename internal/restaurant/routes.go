@@ -33,6 +33,7 @@ func RegisterRoutes(api fiber.Router) {
 	r.Get("/roles", manage, h.ListRoles)
 	r.Post("/roles", manage, h.CreateRole)
 	r.Put("/roles/:id", manage, h.UpdateRole)
+	r.Post("/roles/:id/restore", manage, h.RestoreRole)
 	r.Delete("/roles/:id", manage, h.DeleteRole)
 	r.Get("/permissions/catalog", manage, h.PermissionCatalog)
 

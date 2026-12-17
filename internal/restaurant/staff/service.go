@@ -86,20 +86,20 @@ func (s *Service) computePermissionKeys(userID uint) ([]string, error) {
 		}
 		return nil, err
 	}
-	// Rol propio de Tukichef (V212/V213): sus permisos mandan sobre la plantilla por tipo. Si el rol ya no
-	// existe o no es de Tukichef, se cae a la plantilla (nunca se deja al personal sin acceso por un rol roto).
+	// Los permisos salen SIEMPRE de un rol guardado en la BD (editable): el del personal o, si por algún
+	// motivo no lo tiene (o el rol ya no existe), el rol de sistema de su tipo. Así no hay un segundo
+	// camino de permisos escrito en código que diverja de lo que el administrador ve y edita.
 	if st.RoleID != nil {
 		if _, rerr := s.loadRestaurantRole(*st.RoleID); rerr == nil {
 			return s.roleKeys(*st.RoleID)
 		}
 	}
-	f := staffFlags(&st)
-	flags := restaurantperm.StaffFlags{
-		CanCharge: f.CanCharge, CanDiscount: f.CanDiscount,
-		CanOpenTable: f.CanOpenTable, KitchenAccess: f.KitchenAccess,
-		DeliveryAccess: f.DeliveryAccess,
+	if id, ok, err := s.systemRoleIDForType(normalizeEmployeeType(st.EmployeeType)); err != nil {
+		return nil, err
+	} else if ok {
+		return s.roleKeys(id)
 	}
-	return restaurantperm.EmployeeTypeToKeys(normalizeEmployeeType(st.EmployeeType), flags), nil
+	return nil, nil
 }
 
 func (s *Service) HasPermission(tenantSlug string, tenantID, userID, permVer uint, perm string) (bool, error) {
@@ -247,6 +247,12 @@ func (s *Service) UpsertStaffForUser(userID uint, employeeType string, pin strin
 	if pinChanged {
 		// Cambiar o quitar el PIN revoca las sesiones vigentes del usuario (409 SESSION_UPDATED).
 		_ = branch.BumpSessionVersion(s.db, userID)
+	}
+	// Un solo camino: quien no tenga rol recibe el rol de sistema de su tipo.
+	if st.RoleID == nil {
+		if err := s.assignSystemRoleOfType(st.ID, employeeType); err != nil {
+			return err
+		}
 	}
 	return s.BumpPermCacheVersion()
 }
