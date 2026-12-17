@@ -61,7 +61,7 @@ func RequireCashbankAccess(action string) fiber.Handler {
 		if tenantHasPermission(claims.Permissions, tenantPerm) {
 			return c.Next()
 		}
-		if claims.AuthMethod == "pin" || claims.EmployeeType != "" {
+		if IsRestaurantSession(claims) {
 			if restaurantAdminActions[action] {
 				if HasRestaurantPerm(c, restaurantperm.SettingsManage) {
 					return c.Next()

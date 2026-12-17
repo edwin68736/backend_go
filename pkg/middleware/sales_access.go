@@ -36,7 +36,7 @@ func RequireSalesAccess(action string) fiber.Handler {
 		if tenantHasPermission(claims.Permissions, tenantPerm) {
 			return c.Next()
 		}
-		if claims.AuthMethod == "pin" || claims.EmployeeType != "" {
+		if IsRestaurantSession(claims) {
 			switch action {
 			case "view":
 				if HasRestaurantPerm(c, restaurantperm.OrdersCharge) || HasRestaurantPerm(c, restaurantperm.CashView) {

@@ -37,7 +37,7 @@ func RequireBillingAccess(tenantPerm, action string, alsoPerms ...string) fiber.
 				return c.Next()
 			}
 		}
-		if claims.AuthMethod == "pin" || claims.EmployeeType != "" {
+		if IsRestaurantSession(claims) {
 			if HasRestaurantPerm(c, restPerm) {
 				return c.Next()
 			}

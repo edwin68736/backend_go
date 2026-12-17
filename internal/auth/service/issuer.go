@@ -191,6 +191,7 @@ func buildClaims(tenant *database.Tenant, tdb *gorm.DB, user *database.TenantUse
 		Modules:              d.modules,
 		Permissions:          d.permissions,
 		EmployeeType:         d.employeeType,
+		Prod:                 productOfRole(d.role),
 		AuthMethod:           kind,
 		Impersonated:         impersonated,
 		MasterActorID:        actorID,
@@ -333,4 +334,12 @@ func (i *Issuer) signRefresh(tenant *database.Tenant, userID uint, authMethod st
 			IssuedAt:  jwt.NewNumericDate(now),
 		},
 	})
+}
+
+// productOfRole producto de un rol (los roles anteriores a V212 no tienen valor: ERP).
+func productOfRole(r database.TenantRole) string {
+	if r.Product == database.ProductTukichef {
+		return middleware.ProdTukichef
+	}
+	return middleware.ProdTukifac
 }

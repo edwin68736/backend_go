@@ -105,7 +105,7 @@ func RequireContactsAccess(action string) fiber.Handler {
 			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Sin contexto de autenticación"})
 		}
 		scope := contactsScopeFromPermissions(claims.Permissions, action)
-		if !scope.Both() && contactsPermAction(action) != "delete" && (claims.AuthMethod == "pin" || claims.EmployeeType != "") {
+		if !scope.Both() && contactsPermAction(action) != "delete" && IsRestaurantSession(claims) {
 			if HasRestaurantPerm(c, restaurantperm.OrdersCreate) {
 				scope.Customers = true
 			}

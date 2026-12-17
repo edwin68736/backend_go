@@ -29,6 +29,8 @@ type TenantClaims struct {
 	Modules     []string `json:"modules"`      // Módulos habilitados (fuente: BD central al login)
 	Permissions []string `json:"permissions"`  // Permisos del rol en formato "module.action"
 	EmployeeType   string `json:"employee_type"` // admin, cashier, waiter, cook, driver, supervisor
+	// Prod producto del usuario según su rol: "tukifac" (ERP) o "tukichef" (personal operativo). Vacío en tokens anteriores a V212.
+	Prod string `json:"prod,omitempty"`
 	AuthMethod     string `json:"auth_method,omitempty"` // pwd | pin | master_access
 	Impersonated   bool   `json:"impersonated,omitempty"`
 	// Identidad del superadmin que abrió el acceso maestro. UserID/Email apuntan al
@@ -192,6 +194,14 @@ func TenantAuthAPI() fiber.Handler {
 					"code":  "SUBSCRIPTION_REQUIRED",
 				})
 			}
+		}
+
+		// Separación de productos: el personal operativo de Tukichef no entra a las pantallas de administración del ERP.
+		if productPathDenied(claims, path) {
+			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+				"error": "Tu usuario es de Tukichef y no tiene acceso a esta función del ERP",
+				"code":  "PRODUCT_FORBIDDEN",
+			})
 		}
 
 		// Inyectar datos en Locals para handlers y middleware de módulos
