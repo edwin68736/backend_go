@@ -1,8 +1,6 @@
 package handler
 
 import (
-	"strings"
-
 	"tukifac/pkg/branch"
 	"tukifac/pkg/database"
 	"tukifac/pkg/middleware"
@@ -69,9 +67,10 @@ func callerUserIDOrZero(c fiber.Ctx) uint {
 	return userID(c)
 }
 
-// canViewBankAccountBalances solo el administrador del restaurante ve saldos de cuentas/billeteras.
+// canViewBankAccountBalances ve saldos de cuentas/billeteras quien tiene el permiso c.b (cash.balances;
+// por defecto el administrador del restaurante) o es administrador del tenant.
 func canViewBankAccountBalances(c fiber.Ctx) bool {
-	if et, ok := c.Locals("employee_type").(string); ok && strings.EqualFold(strings.TrimSpace(et), "admin") {
+	if middleware.HasRestaurantPerm(c, restaurantperm.CashBalances) {
 		return true
 	}
 	if claims, ok := c.Locals("tenant_claims").(*middleware.TenantClaims); ok && claims != nil {

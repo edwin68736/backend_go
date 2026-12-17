@@ -21,6 +21,7 @@ const (
 	RecipesViewCost = "rc.c" // recipes.view_cost: ver y fijar costos de insumos y recetas
 	RecipesView      = "rc.v" // recipes.view: ver recetas y para cuánto alcanza (sin costos)
 	RecipesManage    = "rc.m" // recipes.manage: crear, editar y borrar recetas
+	CashBalances     = "c.b" // cash.balances: ver saldos de cuentas bancarias y billeteras
 )
 
 // AllKeys lista completa para invalidación / admin.
@@ -30,6 +31,7 @@ var AllKeys = []string{
 	ProductsManage, SettingsManage, DeliveryView, DeliveryUpdate,
 	SuppliesView, SuppliesManage, SuppliesPurchase, RecipesViewCost, RecipesManage, // por defecto solo administrador y supervisor
 	RecipesView, // además, cocina
+	CashBalances, // por defecto solo administrador (el supervisor no)
 }
 
 // LegacyRoleToKeys mapeo retrocompatible restaurant_role → permisos.
@@ -51,8 +53,16 @@ func LegacyRoleToKeys(role string) []string {
 // EmployeeTypeToKeys plantilla por tipo de empleado (staff v2).
 func EmployeeTypeToKeys(employeeType string, flags StaffFlags) []string {
 	switch employeeType {
-	case "admin", "supervisor":
-		keys := append([]string{}, AllKeys...)
+	case "admin":
+		return append([]string{}, AllKeys...)
+	case "supervisor":
+		// Igual que el administrador salvo ver saldos de cuentas (hoy reservado al tipo admin).
+		keys := make([]string, 0, len(AllKeys))
+		for _, k := range AllKeys {
+			if k != CashBalances {
+				keys = append(keys, k)
+			}
+		}
 		return keys
 	case "cashier", "cajero", "vendedor":
 		keys := []string{TablesView, TablesOpen, OrdersCreate, OrdersCancel, POSUse, CashView, KitchenView}

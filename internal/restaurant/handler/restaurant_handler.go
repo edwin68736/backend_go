@@ -1111,10 +1111,6 @@ func resolveRestaurantDashboardFilter(c fiber.Ctx) service.DashboardFilter {
 		if claims.RoleName == "Administrador" {
 			return service.DashboardFilter{}
 		}
-		switch strings.ToLower(strings.TrimSpace(claims.EmployeeType)) {
-		case "admin", "supervisor":
-			return service.DashboardFilter{}
-		}
 	}
 	if userRole, _ := c.Locals("user_role").(string); userRole == "Administrador" {
 		return service.DashboardFilter{}

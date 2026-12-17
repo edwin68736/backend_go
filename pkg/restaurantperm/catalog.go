@@ -31,6 +31,7 @@ var Catalog = []CatalogEntry{
 	{RecipesViewCost, "rest_recipes", "view_cost", "Ver costos de insumos y recetas"},
 	{RecipesView, "rest_recipes", "view", "Ver recetas"},
 	{RecipesManage, "rest_recipes", "manage", "Crear, editar y borrar recetas"},
+	{CashBalances, "rest_cash", "balances", "Ver saldos de cuentas y billeteras"},
 }
 
 // KeyFor devuelve la clave corta de un permiso module/action del catálogo Tukichef ("" si no es de Tukichef).
@@ -53,7 +54,7 @@ type SystemRole struct {
 // SystemRoles roles sembrados en cada tenant. Sus permisos son los de EmployeeTypeToKeys.
 var SystemRoles = []SystemRole{
 	{"Admin restaurante", "admin", "Acceso total a Tukichef"},
-	{"Supervisor de sala", "supervisor", "Igual que administrador"},
+	{"Supervisor de sala", "supervisor", "Igual que administrador, sin ver saldos de cuentas"},
 	{"Cajero de restaurante", "cashier", "Caja, cobro y anulación de comandas"},
 	{"Mozo", "waiter", "Mesas y pedidos"},
 	{"Cocina", "cook", "Pantalla de cocina y recetas (lectura)"},
