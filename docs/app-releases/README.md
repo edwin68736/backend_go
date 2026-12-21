@@ -27,9 +27,41 @@ Superadmin: `/api/superadmin/app-releases` (GET, POST multipart, PATCH /:id, POS
 - Tabla central nueva `app_releases`: se crea con `migrate-central` (ya incluida en `MigrateCentral`). Desplegar sin `skip_migrate`.
 - Permisos nuevos `app_releases.*`: se siembran con el catálogo; el rol superadmin los tiene siempre; a otros roles hay que dárselos en Roles.
 
-## Clave del updater (F3, aún no generada)
-- La firma `.sig` la genera `tauri build` con una clave propia (minisign de Tauri), **no** con certificado de Windows.
-- Generarla una sola vez en la PC de compilación, **fuera de cualquier repo**: `npm run tauri signer generate -- -w C:\Users\<usuario>\.tauri\tukifac-updater.key` (con contraseña).
-- Respaldar el `.key` y la contraseña en dos lugares fuera de la PC (gestor de contraseñas + USB). Si se pierde, los clientes instalados ya no podrán actualizarse automáticamente (solo reinstalando a mano).
-- Para compilar: `$env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content C:\Users\<usuario>\.tauri\tukifac-updater.key -Raw)` y `$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Los `.env` no sirven para esto.
-- Solo la clave **pública** va en `tauri.conf.json` (`plugins.updater.pubkey`).
+## Apps de escritorio (F3): cómo funciona
+- Al abrir (y cada 6 h) la app Tauri consulta `GET /api/public/app-releases/latest?product=…&platform=windows&current=<versión>` en la API central (la misma que usa para vincular el RUC). En navegador y Android no hace nada.
+- Si hay versión nueva: modal «Nueva versión disponible» con novedades. Botones: **Descargar e instalar** (updater de Tauri), **Descargar manualmente** (siempre visible) y **Más tarde** (no vuelve a avisar de esa versión por 24 h). Una versión **obligatoria** solo avisa más fuerte: botón «Continuar sin actualizar», nunca bloquea.
+- Si la instalación automática falla (firma, antivirus, SmartScreen, permisos, sin red) el modal muestra el motivo y deja el enlace manual; la app sigue funcionando.
+- **Dos modos de compilación:**
+  - `npm run tauri:build` (de siempre): sin `.sig`, sin clave. La app solo avisa y ofrece descarga manual (no intenta instalar).
+  - `npm run tauri:build:updater`: genera instalador + `.sig` y activa «Descargar e instalar». Se niega a compilar si falta la clave pública real o la variable de la clave privada.
+- Instalador NSIS por usuario (sin UAC). El updater lo ejecuta en modo `passive` (barra de progreso). La app se cierra sola al instalar (limitación de Windows) y se reabre.
+- `mainBinaryName` queda **versionado** (`tukifac-tenant-2.5.0`): el instalador de Tauri guarda el nombre anterior en el registro y borra el .exe viejo al instalar el nuevo (revisado en el `installer.nsi` generado); en una actualización no hay desinstalación previa. Si algún día se quiere un nombre fijo, es un cambio aparte.
+- `installer-hooks.nsh` (Tukifac): el borrado de `%APPDATA%\com.tukifac.tenant` ahora solo ocurre al desinstalar de verdad (`$UpdateMode <> 1`), nunca durante una actualización. Ojo: si el usuario ejecuta a mano un instalador nuevo y elige «desinstalar antes», eso sí es una desinstalación y borra la vinculación (pedirá el RUC otra vez).
+- Tukichef ahora compila solo `nsis` (antes `all`, que generaba también MSI).
+- Sin certificado de código de Windows: el updater funciona igual (usa su propia firma minisign, gratuita). Lo que sí puede aparecer es SmartScreen en la instalación **manual** descargada con el navegador («Windows protegió su PC» → Más información → Ejecutar de todas formas). Sin probar en una PC cliente.
+
+## Clave del updater: generarla, guardarla y compilar (pasos para el dueño)
+La clave privada la genera y custodia el dueño, **solo en la PC de compilación y fuera de cualquier repositorio**. Nunca se pega en chat, repo, `.env` ni scratchpad.
+
+1. Generar el par (una sola vez; la misma clave sirve para Tukifac y Tukichef). Pide una contraseña: anótala en tu gestor de contraseñas.
+```powershell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.tauri"
+cd D:\tukifac_premium_prod\frontend_tenant
+npx tauri signer generate -w "$env:USERPROFILE\.tauri\tukifac-updater.key"
+```
+   Crea `tukifac-updater.key` (PRIVADA) y `tukifac-updater.key.pub` (pública).
+2. **Respaldar** el `.key` y su contraseña en dos lugares fuera de la PC (gestor de contraseñas + USB/nube privada). Si se pierde, los clientes ya instalados no podrán actualizarse automáticamente (solo reinstalando a mano).
+3. Copiar el contenido de `tukifac-updater.key.pub` (la **pública**, no es secreta) en `plugins.updater.pubkey` de **ambos** archivos: `frontend_tenant/src-tauri/tauri.updater.conf.json` y `frontend_restaurant_tenant/src-tauri/tauri.updater.conf.json` (o pasársela a Claude para que lo haga). Commitear esos dos archivos.
+4. Compilar con updater (PowerShell, en cada frontend):
+```powershell
+$env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.tauri\tukifac-updater.key"
+$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "<la contraseña>"
+cd D:\tukifac_premium_prod\frontend_tenant
+npm run tauri:build:updater
+```
+   Salida en `src-tauri/target/release/bundle/nsis/`: `Tukifac_<versión>_x64-setup.exe` y `Tukifac_<versión>_x64-setup.exe.sig`. (Tukichef igual, desde `frontend_restaurant_tenant`.) Las variables solo valen en esa ventana de PowerShell; los `.env` no funcionan para esto.
+5. En la central → Versiones de apps → **Subir versión**: producto, plataforma Windows, versión, el `.exe` y el `.exe.sig`, novedades. Queda en borrador. Revisar y **Publicar**.
+6. **La primera versión con updater no llega sola**: la 2.5.0 / 1.9.0 que ya tienen los clientes no trae el updater. Hay que subir la versión (p. ej. 2.5.1 / 1.9.1, `*.version.json`), compilar con `tauri:build:updater`, subirla a la central **y** que los clientes la instalen una vez a mano (el modal de las apps viejas no existe). Desde la siguiente versión (2.5.2) ya se actualizan solos.
+7. Antes de avisar a clientes: instalar la versión N en una PC propia, publicar la N+1 y comprobar el flujo completo (modal → instalar → reinicia → conserva la empresa vinculada). Si algo sale mal, **Retirar** la versión en la central.
+
+Los `*.version.json`, package.json, Cargo.toml, tauri.conf.json y build.gradle siguen moviéndose juntos con `npm run version:sync`.
