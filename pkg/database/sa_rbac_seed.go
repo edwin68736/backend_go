@@ -100,6 +100,11 @@ var SACentralPermissionCatalog = []saPermissionDef{
 	{Module: "ajustes", Action: "view", Label: "Ver ajustes del sistema"},
 	{Module: "ajustes", Action: "manage", Label: "Editar ajustes del sistema"},
 
+	// Instaladores de las apps (Tukifac / Tukichef): versiones que la central ofrece a los clientes.
+	{Module: "app_releases", Action: "view", Label: "Ver las versiones de las apps (instaladores)"},
+	{Module: "app_releases", Action: "manage", Label: "Subir, publicar y retirar versiones de las apps"},
+	{Module: "app_releases", Action: "delete", Label: "Eliminar versiones de las apps (borra el instalador del disco)"},
+
 	{Module: "system", Action: "view_audit", Label: "Ver bitácora de auditoría (pantalla futura)"},
 
 	// Módulo «Gestión de Equipos» (pedidos, envíos, cobros y stock de equipos POS).

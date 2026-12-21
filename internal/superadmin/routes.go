@@ -2,8 +2,9 @@ package superadmin
 
 import (
 	"tukifac/internal/ajustes"
-	"tukifac/internal/equipos"
+	"tukifac/internal/appreleases"
 	consultaHandler "tukifac/internal/consulta/handler"
+	"tukifac/internal/equipos"
 	exchangeRateHandler "tukifac/internal/exchangerate/handler"
 	"tukifac/internal/payments"
 	"tukifac/internal/plans"
@@ -163,6 +164,7 @@ func RegisterRoutes(app *fiber.App) {
 	// Ajustes del sistema central (nombre, slogan, token_consulta, etc.)
 	ajustes.RegisterRoutes(saAPI)
 	equipos.RegisterRoutes(saAPI)
+	appreleases.RegisterRoutes(saAPI)
 
 	// Consulta DNI/RUC (apiperu.dev) — lookup externo de solo lectura (no crea ni modifica nada
 	// local), usado al completar el formulario de alta de una empresa. Mismo criterio que ubigeo:

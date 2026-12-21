@@ -438,6 +438,7 @@ func MigrateCentral() error {
 		&SaasDocumentQuotaPeriod{},
 		&CentralAjuste{},
 		&SaasExchangeRate{},
+		&AppRelease{},
 		&UbiRegion{},
 		&UbiProvincia{},
 		&UbiDistrito{},

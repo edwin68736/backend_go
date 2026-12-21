@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"os"
 	"runtime/debug"
+	appreleasesvc "tukifac/internal/appreleases/service"
 
 	"tukifac/config"
 	"tukifac/pkg/cmd"
@@ -51,7 +52,10 @@ func runServer(cfg *config.Config) {
 	app := fiber.New(fiber.Config{
 		AppName:      "Tukifac SaaS ERP",
 		ServerHeader: "",
-		BodyLimit:    cfg.BodyLimitBytes,
+		// Subida de instaladores (/api/superadmin/app-releases): fasthttp lee el body completo antes del handler y el
+		// límite es global, así que se sube al tope del instalador (+ margen del multipart). El resto de rutas valida
+		// su propio tamaño por archivo (uploadlimits.MaxFileBytes).
+		BodyLimit: max(cfg.BodyLimitBytes, appreleasesvc.MaxInstallerBytes+(2<<20)),
 		// El JWT lleva permisos y módulos (un Administrador ronda los 3 KB) y Cloudflare/el proxy
 		// suman sus cabeceras: con el búfer por defecto (4096) esas peticiones se rechazaban con
 		// 431 "Request Header Fields Too Large" antes de llegar a cualquier middleware.

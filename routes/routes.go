@@ -8,6 +8,7 @@ import (
 
 	"tukifac/config"
 	"tukifac/internal/accounting"
+	"tukifac/internal/appreleases"
 	"tukifac/internal/auth"
 	authHandler "tukifac/internal/auth/handler"
 	"tukifac/internal/billing"
@@ -112,6 +113,10 @@ func Setup(app *fiber.App) {
 		if p == "" {
 			return c.Status(fiber.StatusNotFound).SendString("not found")
 		}
+		// Instaladores de las apps: solo se descargan por /api/public/app-releases/:id/download (versiones publicadas).
+		if first := strings.SplitN(filepath.ToSlash(filepath.Clean(p)), "/", 2)[0]; strings.EqualFold(first, "releases") {
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "archivo no encontrado"})
+		}
 		path := storagepaths.FilePath(p)
 		if _, err := os.Stat(path); err != nil {
 			if os.IsNotExist(err) {
@@ -186,7 +191,8 @@ func Setup(app *fiber.App) {
 
 	// Catálogo Digital: tienda pública (sin JWT, con tenant + módulo + suscripción activa)
 	ecommerce.RegisterPublicRoutes(app.Group("/api"))
-	rum.RegisterPublicRoutes(app.Group("/api")) // telemetría de rendimiento del navegador (sin datos personales)
+	appreleases.RegisterPublicRoutes(app.Group("/api")) // última versión de las apps, manifiesto del updater y descarga (sin login)
+	rum.RegisterPublicRoutes(app.Group("/api"))         // telemetría de rendimiento del navegador (sin datos personales)
 
 	// Utilidades de desarrollo
 	if config.AppConfig.IsDev() {
