@@ -56,3 +56,29 @@ func TestElectronicDueDate(t *testing.T) {
 		t.Fatalf("sin vencimiento debe seguir sin vencimiento, got %v", got)
 	}
 }
+
+func TestResolveSaleIssueDate(t *testing.T) {
+	loc := datespe.Location()
+	now := time.Date(2026, 12, 21, 23, 30, 0, 0, loc) // 23:30 Lima: en UTC ya es 22-dic
+	day := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 12, 0, 0, 0, loc) }
+
+	got, err := ResolveSaleIssueDate("", now.UTC())
+	if err != nil || !got.Equal(day(2026, 12, 21)) {
+		t.Fatalf("vacía debe ser hoy en Lima (21-dic), got %v err %v", got, err)
+	}
+	if got, err = ResolveSaleIssueDate("2026-12-18", now); err != nil || !got.Equal(day(2026, 12, 18)) {
+		t.Fatalf("fecha atrasada se respeta, got %v err %v", got, err)
+	}
+	if got, err = ResolveSaleIssueDate("2026-12-21", now); err != nil || !got.Equal(day(2026, 12, 21)) {
+		t.Fatalf("hoy se respeta, got %v err %v", got, err)
+	}
+	if _, err = ResolveSaleIssueDate("2027-12-18", now); err == nil {
+		t.Fatal("el caso del tenant bebidas (año adelantado) debe rechazarse")
+	}
+	if _, err = ResolveSaleIssueDate("2026-12-22", now); err == nil {
+		t.Fatal("mañana es futura")
+	}
+	if got, err = ResolveSaleIssueDate("basura", now); err != nil || !got.Equal(day(2026, 12, 21)) {
+		t.Fatalf("formato inválido = no enviada, got %v err %v", got, err)
+	}
+}

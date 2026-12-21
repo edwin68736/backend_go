@@ -176,14 +176,17 @@ func (h *SaleHandler) CreateAPI(c fiber.Ctx) error {
 	if err != nil || loc == nil {
 		loc = time.Local
 	}
-	nowPe := time.Now().In(loc)
-	issueDate := time.Date(nowPe.Year(), nowPe.Month(), nowPe.Day(), 12, 0, 0, 0, loc) // mediodía evita cruces de día
-	if body.IssueDate != "" {
-		if t, err := time.ParseInLocation("2006-01-02", body.IssueDate, loc); err == nil {
-			issueDate = time.Date(t.Year(), t.Month(), t.Day(), 12, 0, 0, 0, loc)
-		}
+	// La fecha automática la pone el servidor (hora de Perú); una fecha enviada no puede ser futura.
+	issueDate, dateErr := service.ResolveSaleIssueDate(body.IssueDate, time.Now())
+	if dateErr != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": dateErr.Error()})
 	}
 	var dueDate *time.Time
+	if body.DueDate == "" && body.IssueDate == "" {
+		// Sin fechas (venta al contado del POS): el vencimiento es la fecha de emisión que fijó el servidor.
+		d := issueDate
+		dueDate = &d
+	}
 	if body.DueDate != "" {
 		if t, err := time.ParseInLocation("2006-01-02", body.DueDate, loc); err == nil {
 			tt := time.Date(t.Year(), t.Month(), t.Day(), 12, 0, 0, 0, loc)

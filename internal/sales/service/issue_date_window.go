@@ -64,3 +64,30 @@ func electronicDueDate(notaDue *time.Time, notaIssue, issueAt time.Time) *time.T
 	}
 	return notaDue
 }
+
+// ResolveSaleIssueDate fecha de emisión de una venta creada desde el POS o «Nueva venta».
+//
+// La fuente de verdad es el servidor (calendario de Perú): si el cliente no manda fecha se usa la de hoy, y si
+// manda una (venta con fecha atrasada elegida a propósito) nunca puede ser futura. Antes se confiaba en el reloj
+// de la PC del cliente: una caja con el año adelantado (18-dic-2026 → 2027) guardó boletas con fecha futura que
+// SUNAT rechazó y que no aparecían en ningún listado por rango de fechas.
+// Una fecha con formato inválido se trata como no enviada. Se fija a las 12:00 para que un cambio de zona
+// horaria no mueva el documento de día.
+func ResolveSaleIssueDate(raw string, now time.Time) (time.Time, error) {
+	loc := datespe.Location()
+	nowLima := now.In(loc)
+	today := time.Date(nowLima.Year(), nowLima.Month(), nowLima.Day(), 12, 0, 0, 0, loc)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return today, nil
+	}
+	day, err := time.ParseInLocation("2006-01-02", raw, loc)
+	if err != nil {
+		return today, nil
+	}
+	if day.After(time.Date(nowLima.Year(), nowLima.Month(), nowLima.Day(), 0, 0, 0, 0, loc)) {
+		return time.Time{}, fmt.Errorf("la fecha de emisión (%s) es futura: hoy es %s. Revise la fecha y hora de la computadora",
+			day.Format("02/01/2006"), nowLima.Format("02/01/2006"))
+	}
+	return time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, loc), nil
+}
