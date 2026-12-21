@@ -278,7 +278,7 @@ func sendInstaller(c fiber.Ctx, r *database.AppRelease) error {
 	return c.SendStream(closingSection{io.NewSectionReader(f, start, length), f}, int(length))
 }
 
-// PublicLatest GET /api/public/app-releases/latest?product=&platform=&current=
+// PublicLatest GET /api/public/app-releases/latest?product=&platform=&current=[&current_code=] (current_code solo Android)
 // Sin sesión: la app lo consulta al abrir, antes del login.
 func (h *Handler) PublicLatest(c fiber.Ctx) error {
 	product, platform := strings.ToLower(c.Query("product")), strings.ToLower(c.Query("platform"))
@@ -300,6 +300,13 @@ func (h *Handler) PublicLatest(c fiber.Ctx) error {
 		cur = "0.0.0"
 	}
 	available := service.CompareVersions(latest.Version, cur) > 0
+	// Android: la app manda además el versionCode instalado (current_code) y manda ese número, que es el que usa
+	// Play Store para decidir si una versión es más nueva (cubre también un build nuevo con el mismo versionName).
+	code, _ := strconv.Atoi(strings.TrimSpace(c.Query("current_code")))
+	byCode := platform == "android" && code > 0
+	if byCode {
+		available = latest.VersionCode > code
+	}
 	out := fiber.Map{
 		"update_available": available,
 		"version":          latest.Version,
@@ -311,6 +318,12 @@ func (h *Handler) PublicLatest(c fiber.Ctx) error {
 	}
 	mandatory, _ := s.MandatoryAbove(product, platform, cur)
 	notes, _ := s.NotesBetween(product, platform, cur)
+	if byCode {
+		mandatory = mandatory || latest.Mandatory
+		if notes == "" {
+			notes = latest.Notes
+		}
+	}
 	out["mandatory"] = mandatory // solo avisa: la app deja continuar
 	out["notes"] = notes
 	if platform == "windows" {

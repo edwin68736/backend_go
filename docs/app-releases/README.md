@@ -65,3 +65,15 @@ npm run tauri:build:updater
 7. Antes de avisar a clientes: instalar la versión N en una PC propia, publicar la N+1 y comprobar el flujo completo (modal → instalar → reinicia → conserva la empresa vinculada). Si algo sale mal, **Retirar** la versión en la central.
 
 Los `*.version.json`, package.json, Cargo.toml, tauri.conf.json y build.gradle siguen moviéndose juntos con `npm run version:sync`.
+
+## Android (F4): aviso que lleva a Play Store
+- En la app Capacitor (solo Android; no en navegador ni en Tauri) se consulta al abrir y cada ~6 h `GET /api/public/app-releases/latest?product=…&platform=android&current=<versionName>&current_code=<versionCode>`. El versionCode instalado sale de `App.getInfo()` (respaldo: `*.version.json`).
+- Hay aviso solo si el `versionCode` publicado en la central es **mayor** que el instalado (es lo que usa Play Store). Sin versión publicada, sin red o sin versión nueva: silencio.
+- Modal «Nueva versión disponible» con notas. **Actualizar** abre el enlace de Play Store guardado en la central (`window.open` → Capacitor lo entrega al sistema → app de Play Store; no se necesita plugin nuevo ni `npx cap sync`). **Más tarde** no repite esa versión por 24 h. Si es obligatoria: aviso fuerte y «Continuar sin actualizar» (nunca bloquea). No se descarga ningún APK.
+- Solo llega a quienes ya tengan una versión de Android que incluya este aviso (hay que reconstruir y subir a Play una vez).
+
+### Pasos para publicar una versión Android y avisar
+1. Subir la versión en el manifiesto de la app (`tukifac-tenant.version.json` / `tukichef.version.json`: `version` y `versionCode`, que siempre debe aumentar) y `npm run version:sync`.
+2. Construir el AAB como siempre (`npm run build:android`, `npx cap sync android`, Android Studio → Generate Signed Bundle) y subirlo a Play Console. Esperar a que esté **publicado** en Play.
+3. En la central → Versiones de apps → Subir versión → Plataforma Android: versión, **versionCode** (el mismo del `build.gradle`), enlace `https://play.google.com/store/apps/details?id=com.tukifac.tenant` (o `com.tukifac.tukichef`), novedades → Publicar. Registrar la versión en la central **después** de que Play ya la sirva, para no mandar a nadie a una ficha sin la versión nueva.
+

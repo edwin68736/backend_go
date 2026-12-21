@@ -295,6 +295,19 @@ func TestAndroidRelease(t *testing.T) {
 	if _, has := l["download_url"]; has {
 		t.Error("android no debe tener descarga")
 	}
+	// Por versionCode (lo que usa Play Store): mismo versionName pero build más viejo → hay actualización.
+	_, l = call(t, app, "GET", "/api/public/app-releases/latest?product=tukichef&platform=android&current=1.10.0&current_code=109000", "")
+	if l["update_available"] != true || l["store_url"] == "" || l["notes"] == nil {
+		t.Errorf("latest android por versionCode (build viejo): %v", l)
+	}
+	_, l = call(t, app, "GET", "/api/public/app-releases/latest?product=tukichef&platform=android&current=1.9.0&current_code=110000", "")
+	if l["update_available"] != false {
+		t.Errorf("mismo versionCode no es actualización aunque el versionName sea menor: %v", l)
+	}
+	_, l = call(t, app, "GET", "/api/public/app-releases/latest?product=tukichef&platform=android&current=1.9.0&current_code=120000", "")
+	if l["update_available"] != false {
+		t.Errorf("versionCode mayor al publicado: sin aviso: %v", l)
+	}
 	if resp, _ := call(t, app, "GET", fmt.Sprintf("/api/public/app-releases/%d/download", id), ""); resp.StatusCode != 404 {
 		t.Errorf("android sin descarga: %d", resp.StatusCode)
 	}
