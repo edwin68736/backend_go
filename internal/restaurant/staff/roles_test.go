@@ -208,3 +208,47 @@ func TestSystemRoleEditsApplyToStaff(t *testing.T) {
 		t.Errorf("los de sistema no se borran: %v", err)
 	}
 }
+
+// Regresión (21-dic-2026): editar un rol no llegaba a quien ya tenía sesión abierta hasta 15 min después, porque la
+// caché se indexaba con la versión de permisos del TOKEN (la de cuando entró) y no con la vigente.
+func TestResolve_roleEditReachesOpenSessionsWithoutRelogin(t *testing.T) {
+	db := rolesDB(t)
+	svc := New(db)
+	u := database.TenantUser{Name: "Mozo", Email: "m@t.com", RoleID: 1, Active: true}
+	db.Create(&u)
+	if err := svc.UpsertStaffForUser(u.ID, "waiter", "4821", UpsertFlags{}); err != nil {
+		t.Fatal(err)
+	}
+	role, err := svc.CreateRole("Mozo prueba", "", "waiter", []string{restaurantperm.TablesView})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.AssignRole(u.ID, role.ID); err != nil {
+		t.Fatal(err)
+	}
+	const slug = "regresion-rol-sesion-abierta"
+	restaurantperm.ForgetVersion(slug)
+	tokenVer, _ := svc.GetPermCacheVersion() // versión que lleva el token de la sesión abierta
+
+	keys, err := svc.ResolvePermissionKeys(slug, 1, u.ID, tokenVer)
+	if err != nil || len(keys) != 1 || keys[0] != restaurantperm.TablesView {
+		t.Fatalf("antes de editar: %v %v", keys, err)
+	}
+	if _, err := svc.UpdateRole(role.ID, "Mozo prueba", "", "waiter", []string{restaurantperm.TablesView, restaurantperm.KitchenView}); err != nil {
+		t.Fatal(err)
+	}
+	restaurantperm.ForgetVersion(slug) // en producción lo hace el vencimiento de 3 s
+	keys, _ = svc.ResolvePermissionKeys(slug, 1, u.ID, tokenVer)
+	if g := sorted(keys); len(g) != 2 {
+		t.Fatalf("la sesión abierta debe ver el rol editado sin volver a entrar: %v", g)
+	}
+	// Quitar un permiso también debe aplicarse (caso sensible: quitarle el cobro a alguien).
+	if _, err := svc.UpdateRole(role.ID, "Mozo prueba", "", "waiter", []string{restaurantperm.TablesView}); err != nil {
+		t.Fatal(err)
+	}
+	restaurantperm.ForgetVersion(slug)
+	keys, _ = svc.ResolvePermissionKeys(slug, 1, u.ID, tokenVer)
+	if len(keys) != 1 {
+		t.Fatalf("quitar un permiso debe aplicarse: %v", keys)
+	}
+}

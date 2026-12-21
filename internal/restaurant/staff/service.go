@@ -66,6 +66,9 @@ func (s *Service) BumpPermCacheVersion() error {
 // ResolvePermissionKeys obtiene permisos efectivos (cache → staff profile).
 // tenantSlug aísla la cache Redis/memoria entre empresas (obligatorio en producción).
 func (s *Service) ResolvePermissionKeys(tenantSlug string, tenantID, userID, permVer uint) ([]string, error) {
+	// El token trae la versión de cuando se emitió. Si el administrador editó un rol después, la versión de la BD es
+	// mayor y la caché vieja deja de usarse enseguida (sin esperar a que expire ni a que la persona vuelva a entrar).
+	permVer = restaurantperm.EffectiveVersion(tenantSlug, tenantID, permVer, s.GetPermCacheVersion)
 	if keys, ok := restaurantperm.GetCached(tenantSlug, tenantID, userID, permVer); ok {
 		return keys, nil
 	}

@@ -104,3 +104,56 @@ func InvalidateTenantMem(tenantSlug string) {
 	}
 	memMu.Unlock()
 }
+
+// versionTTL cuánto se confía en la última versión leída de la BD antes de volver a consultarla. Es el retraso máximo
+// con el que un cambio de rol llega a quien ya tiene sesión abierta (antes: hasta cacheTTL, 15 min).
+const versionTTL = 3 * time.Second
+
+type verEntry struct {
+	ver     uint
+	fetched time.Time
+}
+
+var (
+	verMu sync.Mutex
+	vers  = map[string]verEntry{}
+)
+
+// EffectiveVersion devuelve la versión de permisos vigente: la mayor entre la del token y la que hay hoy en la BD
+// (perm_cache_version, que sube al editar, restaurar o asignar un rol). El token se emite al entrar y trae la versión de
+// ese momento: usarla sola dejaba la caché «vieja» hasta que expiraba. `fetch` lee la versión actual de la BD y solo se
+// llama una vez cada versionTTL por empresa y proceso. Si falla, se usa la del token (comportamiento anterior).
+func EffectiveVersion(tenantSlug string, tenantID, tokenVer uint, fetch func() (uint, error)) uint {
+	slug := strings.TrimSpace(tenantSlug)
+	if slug == "" {
+		slug = fmt.Sprintf("id%d", tenantID)
+	}
+	now := time.Now()
+	verMu.Lock()
+	e, ok := vers[slug]
+	verMu.Unlock()
+	if !ok || now.Sub(e.fetched) >= versionTTL {
+		v, err := fetch()
+		if err != nil {
+			if tokenVer > e.ver {
+				return tokenVer
+			}
+			return e.ver
+		}
+		e = verEntry{ver: v, fetched: now}
+		verMu.Lock()
+		vers[slug] = e
+		verMu.Unlock()
+	}
+	if tokenVer > e.ver {
+		return tokenVer
+	}
+	return e.ver
+}
+
+// ForgetVersion olvida la versión leída de una empresa (la siguiente petición vuelve a consultar la BD).
+func ForgetVersion(tenantSlug string) {
+	verMu.Lock()
+	delete(vers, strings.TrimSpace(tenantSlug))
+	verMu.Unlock()
+}
