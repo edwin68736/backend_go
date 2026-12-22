@@ -1135,6 +1135,11 @@ func normalizeProductServiceFields(p *database.TenantProduct) {
 // preparation_area vacío en restaurante: comandas usan "cocina" por defecto (resolveProductPreparationArea).
 func normalizeProductCatalogFields(p *database.TenantProduct) {
 	normalizeProductServiceFields(p)
+	// Las series viven en el inventario: la compra y la venta solo las registran/consumen si el producto controla stock.
+	// Con series y sin stock la compra terminaba «bien» pero perdía las series (y la venta decía «sin stock»).
+	if p.ManageSeries {
+		p.ManageStock = true
+	}
 	if !p.IsRestaurant {
 		p.PreparationAreaID = nil
 		p.PreparationArea = ""
@@ -3101,23 +3106,39 @@ func (s *ProductService) BulkUpdateCatalog(input BulkUpdateCatalogInput) (*BulkA
 	if input.ShowInDigitalCatalog != nil {
 		updates["show_in_digital_catalog"] = *input.ShowInDigitalCatalog
 	}
-	if input.ManageStock != nil {
-		updates["manage_stock"] = *input.ManageStock
+	// Quitar el control de stock no aplica a productos con series: sin stock la compra pierde las series
+	// (ver normalizeProductCatalogFields). Esos productos conservan su control de stock y el resto se actualiza.
+	removeStock := input.ManageStock != nil && !*input.ManageStock
+	if input.ManageStock != nil && !removeStock {
+		updates["manage_stock"] = true
 	}
 
-	if len(updates) == 0 {
+	if len(updates) == 0 && !removeStock {
 		return nil, errors.New("se requiere al menos un campo para actualizar")
 	}
 
 	var rowsAffected int64
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		res := tx.Model(&database.TenantProduct{}).
-			Where("id IN ?", input.ProductIDs).
-			Updates(updates)
-		if res.Error != nil {
-			return res.Error
+		if len(updates) > 0 {
+			res := tx.Model(&database.TenantProduct{}).
+				Where("id IN ?", input.ProductIDs).
+				Updates(updates)
+			if res.Error != nil {
+				return res.Error
+			}
+			rowsAffected = res.RowsAffected
 		}
-		rowsAffected = res.RowsAffected
+		if removeStock {
+			res := tx.Model(&database.TenantProduct{}).
+				Where("id IN ? AND manage_series = ?", input.ProductIDs, false).
+				Update("manage_stock", false)
+			if res.Error != nil {
+				return res.Error
+			}
+			if len(updates) == 0 {
+				rowsAffected = res.RowsAffected
+			}
+		}
 		// Al activar el control de stock hay que crear la fila de stock en la sucursal activa: el
 		// listado filtrado por sucursal exige "manage_stock = false OR fila de stock" (ver
 		// buildListQuery). Sin la fila los productos quedan activos pero invisibles en Productos.
