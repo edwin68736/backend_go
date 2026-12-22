@@ -79,6 +79,9 @@ func resolveRestaurantOrderItem(tx *gorm.DB, item *NewOrderItem) (*database.Tena
 	// opciones elegidas. Lo resuelve resolveComboOrderItem, que necesita el unit_price del
 	// cliente intacto para distinguir un precio acordado en caja de uno sin fijar.
 	if product.HasCombo {
+		if item.LockPrice {
+			item.UnitPrice = 0 // sin precio acordado: lo resuelve el catálogo del combo
+		}
 		return &product, nil
 	}
 
@@ -89,7 +92,9 @@ func resolveRestaurantOrderItem(tx *gorm.DB, item *NewOrderItem) (*database.Tena
 	}
 	item.ModifiersJSON = canonJSON
 	item.PresentationID = presentationID
-	if clientUnit > 0 {
+	// Sin permiso de precio (LockPrice) manda el catálogo. Excepción: un producto sin precio configurado
+	// (unit <= 0) no se podría vender de otra forma, así que ahí sí se respeta el precio que se escribió.
+	if clientUnit > 0 && (!item.LockPrice || unit <= 0) {
 		item.UnitPrice = clientUnit
 	} else {
 		item.UnitPrice = unit

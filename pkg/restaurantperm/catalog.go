@@ -17,6 +17,7 @@ var Catalog = []CatalogEntry{
 	{OrdersCreate, "rest_orders", "create", "Crear comandas"},
 	{OrdersCharge, "rest_orders", "charge", "Cobrar y generar venta"},
 	{OrdersCancel, "rest_orders", "cancel", "Anular comandas e ítems"},
+	{OrdersPrice, "rest_orders", "price", "Modificar el precio de venta de los productos al vender"},
 	{KitchenView, "rest_kitchen", "view", "Ver cocina y comandas"},
 	{KitchenUpdate, "rest_kitchen", "update", "Cambiar estado de comandas"},
 	{POSUse, "rest_pos", "use", "Usar el punto de venta rápido"},

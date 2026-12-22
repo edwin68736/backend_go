@@ -7,6 +7,7 @@ const (
 	OrdersCreate    = "o.c"
 	OrdersCharge    = "o.ch" // cobrar / generar venta (POS, mesa, ventas)
 	OrdersCancel    = "o.cx" // anular comandas / ítems (requiere PIN de operaciones)
+	OrdersPrice     = "o.pr" // orders.price: cambiar el precio de venta de un producto del catálogo al vender (no afecta a productos manuales)
 	KitchenView     = "k.v"
 	KitchenUpdate   = "k.u"
 	POSUse          = "p.u"
@@ -32,6 +33,7 @@ var AllKeys = []string{
 	SuppliesView, SuppliesManage, SuppliesPurchase, RecipesViewCost, RecipesManage, // por defecto solo administrador y supervisor
 	RecipesView, // además, cocina
 	CashBalances, // por defecto solo administrador (el supervisor no)
+	OrdersPrice,  // por defecto administrador, supervisor y cajero/vendedor
 }
 
 // LegacyRoleToKeys mapeo retrocompatible restaurant_role → permisos.
@@ -40,7 +42,7 @@ func LegacyRoleToKeys(role string) []string {
 	case "admin":
 		return append([]string{}, AllKeys...)
 	case "vendedor":
-		return []string{TablesView, TablesOpen, OrdersCreate, OrdersCharge, OrdersCancel, KitchenView, POSUse, CashView, DeliveryView}
+		return []string{TablesView, TablesOpen, OrdersCreate, OrdersCharge, OrdersCancel, OrdersPrice, KitchenView, POSUse, CashView, DeliveryView}
 	case "mozo":
 		return []string{TablesView, TablesOpen, OrdersCreate}
 	case "cocinero":
@@ -65,7 +67,7 @@ func EmployeeTypeToKeys(employeeType string, flags StaffFlags) []string {
 		}
 		return keys
 	case "cashier", "cajero", "vendedor":
-		keys := []string{TablesView, TablesOpen, OrdersCreate, OrdersCancel, POSUse, CashView, KitchenView}
+		keys := []string{TablesView, TablesOpen, OrdersCreate, OrdersCancel, OrdersPrice, POSUse, CashView, KitchenView}
 		if flags.CanCharge {
 			keys = append(keys, OrdersCharge)
 		}

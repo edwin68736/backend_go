@@ -546,6 +546,10 @@ type NewOrderItem struct {
 	// ComboJSON: elección del cliente por grupo cuando el producto es un combo.
 	// [{ group_id, items: [{ product_id, quantity }] }]. Los grupos fijos no hace falta enviarlos.
 	ComboJSON string `json:"combo_json"`
+	// LockPrice lo fija el handler (nunca el cliente) cuando quien vende NO tiene el permiso o.pr: el precio de
+	// un producto del catálogo sale del catálogo (variante, extras, combo) y se ignora el unit_price enviado.
+	// No afecta a los productos manuales (sin product_id): su precio siempre lo pone quien vende.
+	LockPrice bool `json:"-"`
 }
 
 // comandaIgvForCalc devuelve afectación e «incluye IGV» de la línea (snapshot en comanda).

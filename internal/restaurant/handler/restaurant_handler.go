@@ -414,6 +414,7 @@ func (h *RestaurantHandler) AddOrder(c fiber.Ctx) error {
 	if err := c.Bind().JSON(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "datos inválidos"})
 	}
+	lockItemPrices(c, body.Items)
 	staffID := resolveSessionStaffID(c, body.StaffID)
 	order, err := svc(c).AddOrder(sessionID, staffID, uid(c), body.Items, body.Notes)
 	if err != nil {
@@ -765,6 +766,7 @@ func (h *RestaurantHandler) POSCheckout(c fiber.Ctx) error {
 		centralTenantID = tenant.ID
 	}
 	staffID := resolveSessionStaffID(c, body.StaffID)
+	lockItemPrices(c, body.Items)
 
 	sale, err := service.NewRestaurantPOSCheckoutService(dbc).Checkout(service.POSCheckoutInput{
 		SessionID:          body.SessionID,
@@ -1159,4 +1161,15 @@ func parseID(c fiber.Ctx) (uint, error) {
 		return 0, err
 	}
 	return uint(id), nil
+}
+
+// lockItemPrices marca las líneas para que su precio salga del catálogo cuando quien vende no tiene el
+// permiso o.pr (modificar precio de venta). Los productos manuales (sin product_id) no se ven afectados.
+func lockItemPrices(c fiber.Ctx, items []service.NewOrderItem) {
+	if middleware.HasRestaurantPerm(c, restaurantperm.OrdersPrice) || middleware.HasRestaurantPerm(c, restaurantperm.SettingsManage) {
+		return
+	}
+	for i := range items {
+		items[i].LockPrice = true
+	}
 }
