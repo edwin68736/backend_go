@@ -151,9 +151,14 @@ func (s *TenantService) Create(input CreateTenantInput) (tenant *database.Tenant
 		Address:        input.Address, Ubigeo: input.Ubigeo, TrialEndsAt: &trialEnd,
 	}
 
+	// OJO: con resultados con nombre, `return nil, err` deja `tenant` en nil antes de que corra este defer.
+	// Antes se usaba tenant.ID aquí y el rollback terminaba en un panic (nil pointer): el error real
+	// del alta se perdía, la empresa quedaba creada en la central y sin BD (incidente 21-22 dic 2026).
+	// Por eso el ID se guarda en una variable propia apenas se crea la fila central.
+	var provisionedID uint
 	defer func() {
 		if err != nil {
-			database.RollbackTenantProvision(s.db, tenant.ID, dbName)
+			database.RollbackTenantProvision(s.db, provisionedID, dbName)
 		}
 	}()
 
@@ -161,6 +166,7 @@ func (s *TenantService) Create(input CreateTenantInput) (tenant *database.Tenant
 	if err = s.db.Create(tenant).Error; err != nil {
 		return nil, fmt.Errorf("creando tenant central: %w", err)
 	}
+	provisionedID = tenant.ID
 	middleware.InvalidateTenantCache(slug)
 
 	seedIn := database.TenantSeedInput{

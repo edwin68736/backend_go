@@ -69,8 +69,11 @@ func seedGastronomicDefaultsIfNeeded(tx *gorm.DB, rubro string, branchID uint) e
 }
 
 func seedTenantRoles(tx *gorm.DB) error {
+	// Solo se cuentan los roles del ERP: desde V215 las migraciones ya crean en la BD vacía los 6 roles de
+	// sistema de Tukichef (product = tukichef). Contar todos hacía creer que ya estaba sembrado y NO se creaba
+	// «Administrador», con lo que el alta de empresas fallaba en seedAdminUser (incidente 21-22 dic 2026).
 	var roleCount int64
-	if err := tx.Model(&TenantRole{}).Count(&roleCount).Error; err != nil {
+	if err := tx.Model(&TenantRole{}).Where("product = ?", ProductTukifac).Count(&roleCount).Error; err != nil {
 		return err
 	}
 	if roleCount > 0 {
@@ -226,7 +229,7 @@ func seedAdminUser(tx *gorm.DB, in TenantSeedInput, mainBranchID uint) error {
 		return nil
 	}
 	var adminRole TenantRole
-	if err := tx.Where("name = ?", "Administrador").First(&adminRole).Error; err != nil {
+	if err := tx.Where("name = ? AND product = ?", "Administrador", ProductTukifac).First(&adminRole).Error; err != nil {
 		return fmt.Errorf("rol Administrador: %w", err)
 	}
 	home := mainBranchID

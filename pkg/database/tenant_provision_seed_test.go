@@ -85,3 +85,78 @@ func TestSeedDocumentSeries_skipsWhenSeriesExist(t *testing.T) {
 		t.Fatalf("total series = %d want 1 (no debe re-sembrar)", total)
 	}
 }
+
+func newRolesSeedTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&TenantRole{}, &TenantUser{}); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+// Regresión (alta de empresas 21-22 dic 2026): desde V215 las migraciones ya crean, en la BD vacía, los roles
+// de sistema de Tukichef ANTES del seed. El seed contaba todos los roles, creía que ya estaba sembrado y no
+// creaba «Administrador», con lo que seedAdminUser fallaba («rol Administrador: record not found») y la empresa
+// quedaba sin BD. Con roles de Tukichef ya presentes, el seed del ERP debe crear igual sus 6 roles.
+func TestSeedTenantRoles_createsERPRolesEvenWhenTukichefRolesExist(t *testing.T) {
+	db := newRolesSeedTestDB(t)
+	if err := db.Create(&[]TenantRole{
+		{Name: "Admin restaurante", IsSystem: true, Product: ProductTukichef},
+		{Name: "Mozo", IsSystem: true, Product: ProductTukichef},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := seedTenantRoles(db); err != nil {
+		t.Fatalf("seedTenantRoles: %v", err)
+	}
+
+	var erp int64
+	db.Model(&TenantRole{}).Where("product = ?", ProductTukifac).Count(&erp)
+	if erp != 6 {
+		t.Fatalf("roles del ERP = %d, want 6", erp)
+	}
+	var admin TenantRole
+	if err := db.Where("name = ? AND product = ?", "Administrador", ProductTukifac).First(&admin).Error; err != nil {
+		t.Fatalf("falta el rol Administrador del ERP: %v", err)
+	}
+
+	// Idempotente: una segunda pasada no duplica.
+	if err := seedTenantRoles(db); err != nil {
+		t.Fatal(err)
+	}
+	db.Model(&TenantRole{}).Where("product = ?", ProductTukifac).Count(&erp)
+	if erp != 6 {
+		t.Fatalf("tras segunda pasada roles del ERP = %d, want 6", erp)
+	}
+}
+
+// seedAdminUser debe tomar el «Administrador» del ERP, no un rol homónimo de otro producto.
+func TestSeedAdminUser_usesERPAdministrador(t *testing.T) {
+	db := newRolesSeedTestDB(t)
+	if err := db.Create(&TenantRole{Name: "Administrador", IsSystem: true, Product: ProductTukichef}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := seedTenantRoles(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedAdminUser(db, TenantSeedInput{AdminEmail: "a@x.test", AdminPassword: "Prueba#12345"}, 1); err != nil {
+		t.Fatalf("seedAdminUser: %v", err)
+	}
+	var u TenantUser
+	if err := db.Where("email = ?", "a@x.test").First(&u).Error; err != nil {
+		t.Fatal(err)
+	}
+	var r TenantRole
+	if err := db.First(&r, u.RoleID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if r.Product != ProductTukifac {
+		t.Fatalf("el admin quedó con un rol de product=%q, want %q", r.Product, ProductTukifac)
+	}
+}
