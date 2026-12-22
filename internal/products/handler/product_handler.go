@@ -210,6 +210,8 @@ func (h *ProductHandler) CreateAPI(c fiber.Ctx) error {
 		} `json:"presentations"`
 		ComboGroups  []comboGroupBody `json:"combo_groups"`
 		InitialStock float64          `json:"initial_stock"`
+		// InitialSerials: una serie por unidad del stock inicial (solo productos con series).
+		InitialSerials []string `json:"initial_serials"`
 		// BranchIDs: sucursales donde se vende. Vacío = todas (ver pkg/productbranch).
 		BranchIDs []uint `json:"branch_ids"`
 	}
@@ -218,6 +220,11 @@ func (h *ProductHandler) CreateAPI(c fiber.Ctx) error {
 	}
 	if body.Name == "" {
 		return c.Status(400).JSON(fiber.Map{"error": "El nombre del producto es requerido"})
+	}
+	// Producto con series: el stock inicial exige una serie por unidad (se valida antes de crear nada).
+	initialSerials, serr := validateInitialSerials(body.ManageSeries, body.InitialStock, body.InitialSerials)
+	if serr != nil {
+		return c.Status(400).JSON(fiber.Map{"error": serr.Error()})
 	}
 	if err := productbranch.ValidateBranchIDs(db(c), body.BranchIDs); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
@@ -243,7 +250,7 @@ func (h *ProductHandler) CreateAPI(c fiber.Ctx) error {
 	if body.InitialStock < 0 {
 		return c.Status(400).JSON(fiber.Map{"error": "initial_stock no puede ser negativo"})
 	}
-	if body.InitialStock > 0 && !body.ManageStock {
+	if body.InitialStock > 0 && !body.ManageStock && !body.ManageSeries {
 		return c.Status(400).JSON(fiber.Map{"error": service.InitialStockRequiresManageStock})
 	}
 	expiryDate, err := service.ParseProductExpiryDate(body.ExpiryDate)
@@ -337,9 +344,7 @@ func (h *ProductHandler) CreateAPI(c fiber.Ctx) error {
 				return c.Status(400).JSON(fiber.Map{"error": service.InitialStockRequiresManageStock})
 			}
 			uid, _ := c.Locals("user_id").(uint)
-			if err := inv.RecordInitialStock(
-				p.ID, branchID, body.InitialStock, uid, "Stock inicial — alta de producto",
-			); err != nil {
+			if err := recordInitialStock(inv, p, branchID, body.InitialStock, initialSerials, uid); err != nil {
 				_ = service.NewProductService(db(c)).Delete(p.ID)
 				return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 			}
@@ -357,9 +362,7 @@ func (h *ProductHandler) CreateAPI(c fiber.Ctx) error {
 			return c.Status(403).JSON(fiber.Map{"error": berr.Error(), "code": branch.CodeBranchForbidden})
 		}
 		uid, _ := c.Locals("user_id").(uint)
-		if err := invsvc.NewInventoryService(db(c)).RecordInitialStock(
-			p.ID, branchID, body.InitialStock, uid, "Stock inicial — alta de producto",
-		); err != nil {
+		if err := recordInitialStock(invsvc.NewInventoryService(db(c)), p, branchID, body.InitialStock, initialSerials, uid); err != nil {
 			_ = service.NewProductService(db(c)).Delete(p.ID)
 			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 		}
@@ -2077,4 +2080,32 @@ func (h *ProductHandler) CostAPI(c fiber.Ctx) error {
 		return resp
 	}
 	return c.JSON(fiber.Map{"data": fiber.Map{"id": p.ID, "cost": p.PurchasePrice}})
+}
+
+// validateInitialSerials valida las series del stock inicial antes de crear el producto: con series y stock inicial
+// debe haber una serie por unidad; sin series no se aceptan series. Devuelve la lista limpia.
+func validateInitialSerials(manageSeries bool, initialStock float64, serials []string) ([]string, error) {
+	if !manageSeries {
+		if len(serials) > 0 {
+			return nil, errors.New("el producto no maneja series: no envíe series iniciales")
+		}
+		return nil, nil
+	}
+	if initialStock <= 0 {
+		if len(serials) > 0 {
+			return nil, errors.New("hay series iniciales pero el stock inicial es 0")
+		}
+		return nil, nil
+	}
+	return invsvc.NormalizeInitialSerials(initialStock, serials)
+}
+
+// recordInitialStock registra el stock inicial del alta: con series entra cada serie (una por unidad) en la misma
+// transacción; sin series es el movimiento de siempre.
+func recordInitialStock(inv *invsvc.InventoryService, p *database.TenantProduct, branchID uint, quantity float64, serials []string, userID uint) error {
+	const notes = "Stock inicial — alta de producto"
+	if p.ManageSeries {
+		return inv.RecordInitialStockWithSerials(p.ID, branchID, serials, userID, notes)
+	}
+	return inv.RecordInitialStock(p.ID, branchID, quantity, userID, notes)
 }

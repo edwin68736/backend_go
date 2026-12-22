@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -310,6 +311,60 @@ func (s *InventoryService) RecordInitialStock(productID, branchID uint, quantity
 		Notes:         notes,
 		UserID:        userID,
 		OperationCode: "INITIAL_STOCK",
+	})
+}
+
+// NormalizeInitialSerials limpia y valida las series del stock inicial de un producto con series: una por unidad,
+// sin vacías ni repetidas. Devuelve la lista limpia.
+func NormalizeInitialSerials(quantity float64, serials []string) ([]string, error) {
+	if quantity != math.Trunc(quantity) {
+		return nil, errors.New("un producto con series solo admite stock inicial en unidades enteras")
+	}
+	out := make([]string, 0, len(serials))
+	seen := make(map[string]struct{}, len(serials))
+	for _, raw := range serials {
+		sn := strings.TrimSpace(raw)
+		if sn == "" {
+			return nil, errors.New("no se permiten series vacías")
+		}
+		key := strings.ToUpper(sn)
+		if _, dup := seen[key]; dup {
+			return nil, errors.New("la serie '" + sn + "' está repetida")
+		}
+		seen[key] = struct{}{}
+		out = append(out, sn)
+	}
+	if len(out) != int(quantity) {
+		return nil, fmt.Errorf("el stock inicial es %d pero se ingresaron %d series: debe haber una serie por unidad", int(quantity), len(out))
+	}
+	return out, nil
+}
+
+// RecordInitialStockWithSerials registra el stock inicial de un producto con series junto con sus series, todo en una
+// transacción: o entra el stock con todas sus series o no entra nada. Hay una serie por unidad.
+func (s *InventoryService) RecordInitialStockWithSerials(productID, branchID uint, serials []string, userID uint, notes string) error {
+	qty := float64(len(serials))
+	clean, err := NormalizeInitialSerials(qty, serials)
+	if err != nil {
+		return err
+	}
+	if len(clean) == 0 {
+		return nil
+	}
+	if notes == "" {
+		notes = "Stock inicial"
+	}
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		return applySerialsInTx(tx, s, MovementInput{
+			ProductID:     productID,
+			BranchID:      branchID,
+			Type:          "in",
+			Quantity:      qty,
+			Reference:     "STOCK_INICIAL",
+			Notes:         notes,
+			UserID:        userID,
+			OperationCode: "INITIAL_STOCK",
+		}, clean)
 	})
 }
 
