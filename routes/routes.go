@@ -55,7 +55,7 @@ import (
 
 // CORSAllowHeaders cabeceras que los clientes (web, Tauri, Android) pueden enviar cross-origin. X-Branch-Mode es el modo
 // "Todas las sucursales" (solo lectura): sin ella el preflight falla y las lecturas de ese modo se rompen fuera del proxy de desarrollo.
-var CORSAllowHeaders = []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Tenant-Slug", "X-Security-Pin", "X-Branch-Mode"}
+var CORSAllowHeaders = []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Tenant-Slug", "X-Security-Pin", "X-Branch-Mode", "X-Client-App"}
 
 func Setup(app *fiber.App) {
 	cfg := config.AppConfig

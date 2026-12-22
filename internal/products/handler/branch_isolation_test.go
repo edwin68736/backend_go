@@ -58,6 +58,12 @@ func newProductIsolationApp(db *gorm.DB) *fiber.App {
 
 func prodReq(t *testing.T, app *fiber.App, user, method, path string, body any) (int, string) {
 	t.Helper()
+	return prodReqApp(t, app, user, "", method, path, body)
+}
+
+// prodReqApp igual que prodReq, con la cabecera X-Client-App (Tukichef = «tukichef»; ERP = vacío).
+func prodReqApp(t *testing.T, app *fiber.App, user, clientApp, method, path string, body any) (int, string) {
+	t.Helper()
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -65,6 +71,9 @@ func prodReq(t *testing.T, app *fiber.App, user, method, path string, body any) 
 	}
 	req := httptest.NewRequest(method, path, rd)
 	req.Header.Set("X-U", user)
+	if clientApp != "" {
+		req.Header.Set("X-Client-App", clientApp)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -151,9 +160,13 @@ func TestProducts_ByIDUsesBranchBridge(t *testing.T) {
 	if c := get("admin", f.onlyS2.ID); c != 200 {
 		t.Errorf("admin (ve todo) leyendo producto de S2: %d, quiere 200", c)
 	}
-	// Dueña legacy (branch_id): contrato previo, 403.
-	if c := get("s1", f.legacyS2.ID); c != 403 {
-		t.Errorf("S1 leyendo producto con branch_id legacy 2: %d, quiere 403", c)
+	// Dueña legacy (branch_id): solo rige en la carta de Tukichef (403). En el ERP manda únicamente la asignación por
+	// sucursal: un producto sin asignación se ve en todas aunque tenga branch_id heredado.
+	if c := get("s1", f.legacyS2.ID); c != 200 {
+		t.Errorf("ERP (S1) leyendo producto con branch_id legacy 2 y sin asignación: %d, quiere 200", c)
+	}
+	if c, _ := prodReqApp(t, f.app, "s1", "tukichef", "GET", fmt.Sprintf("/products/%d", f.legacyS2.ID), nil); c != 403 {
+		t.Errorf("Tukichef (S1) leyendo plato con branch_id legacy 2: %d, quiere 403", c)
 	}
 	// Editar un producto invisible también es 404.
 	if c, _ := prodReq(t, f.app, "s1", "PUT", fmt.Sprintf("/products/%d", f.onlyS2.ID), map[string]any{"name": "x"}); c != 404 {

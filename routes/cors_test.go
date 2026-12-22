@@ -33,4 +33,7 @@ func TestCORSPreflightAllowsBranchModeHeader(t *testing.T) {
 	if !strings.Contains(allow, "x-branch-mode") {
 		t.Errorf("Access-Control-Allow-Headers=%q no incluye X-Branch-Mode", allow)
 	}
+	if !strings.Contains(allow, "x-client-app") {
+		t.Errorf("Access-Control-Allow-Headers=%q no incluye X-Client-App", allow)
+	}
 }

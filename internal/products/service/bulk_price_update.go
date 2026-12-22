@@ -117,10 +117,8 @@ func (s *ProductService) BulkUpdatePricesWith(rows []BulkPriceUpdateRow, opts Bu
 				break
 			}
 			if opts.BranchID > 0 {
-				if p.BranchID > 0 && p.BranchID != opts.BranchID {
-					rr.Status, rr.Error = "error", "El producto no pertenece a esta sucursal"
-					break
-				}
+				// La disponibilidad por sucursal la define la asignación (tenant_product_branches); la sucursal «dueña»
+				// heredada (branch_id) es de la carta de restaurante y no limita el precio de venta del ERP.
 				if err := productbranch.EnsureAvailable(s.db, p.ID, opts.BranchID, p.Name); err != nil {
 					rr.Status, rr.Error = "error", err.Error()
 					break

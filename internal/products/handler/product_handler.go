@@ -750,7 +750,7 @@ func (h *ProductHandler) LookupByCodeAPI(c fiber.Ctx) error {
 	} else if branch.ActiveBranchID(c) > 0 {
 		branchID = branch.ActiveBranchID(c)
 	}
-	p, err := svc.FindProductByBarcode(code, branchID)
+	p, err := svc.FindProductByBarcodeScoped(code, branchID, branch.IsRestaurantClient(c))
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -1922,6 +1922,11 @@ func (h *ProductHandler) ModifierGroupDeleteAPI(c fiber.Ctx) error {
 
 func (h *ProductHandler) productBranchDenied(c fiber.Ctx, p *database.TenantProduct) (string, bool) {
 	if p == nil {
+		return "", false
+	}
+	// La sucursal dueña de un plato solo rige en la carta de Tukichef. En el ERP manda la asignación por sucursal
+	// (productVisibleToUser), no este campo heredado.
+	if !branch.IsRestaurantClient(c) {
 		return "", false
 	}
 	bid := branch.ResolveReadBranchFilter(c, 0)

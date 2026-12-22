@@ -59,7 +59,16 @@ func extractDigits(s string) string {
 	return b.String()
 }
 
-func (s *ProductService) findActiveProductByCodeCandidate(cand string, branchID uint) (*database.TenantProduct, error) {
+func (s *ProductService) findActiveProductByCodeCandidate(cand string, branchID uint, restaurantScope bool) (*database.TenantProduct, error) {
+	if !restaurantScope {
+		// ERP: la sucursal dueña de un plato (branch_id) no cuenta; la disponibilidad por sucursal la valida quien llama
+		// con la asignación (tenant_product_branches) y el stock.
+		p, err := s.GetByCode(cand)
+		if err != nil || p == nil || !p.Active || p.IsSupply {
+			return nil, err
+		}
+		return p, nil
+	}
 	// El lector alimenta carritos: un insumo no existe para él.
 	if branchID > 0 {
 		p, err := s.GetByCodeInBranch(cand, branchID)
@@ -85,10 +94,16 @@ func (s *ProductService) findActiveProductByCodeCandidate(cand string, branchID 
 	return p, nil
 }
 
-// FindProductByBarcode busca un producto activo por código exacto (y variantes EAN/UPC).
+// FindProductByBarcode busca un producto activo por código exacto (y variantes EAN/UPC) con la regla de la carta de
+// restaurante: un plato con sucursal dueña solo existe en ella.
 func (s *ProductService) FindProductByBarcode(code string, branchID uint) (*database.TenantProduct, error) {
+	return s.FindProductByBarcodeScoped(code, branchID, true)
+}
+
+// FindProductByBarcodeScoped igual que FindProductByBarcode; con restaurantScope=false (ERP) no aplica la sucursal dueña.
+func (s *ProductService) FindProductByBarcodeScoped(code string, branchID uint, restaurantScope bool) (*database.TenantProduct, error) {
 	for _, cand := range BarcodeCandidates(code) {
-		p, err := s.findActiveProductByCodeCandidate(cand, branchID)
+		p, err := s.findActiveProductByCodeCandidate(cand, branchID, restaurantScope)
 		if err != nil {
 			return nil, err
 		}
