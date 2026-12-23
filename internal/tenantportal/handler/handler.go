@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	announcementshandler "tukifac/internal/announcements/handler"
+	announcementsvc "tukifac/internal/announcements/service"
 	"tukifac/pkg/database"
 	"tukifac/pkg/saas"
 	"tukifac/pkg/saas/docusage"
@@ -71,7 +73,11 @@ func (h *Handler) Summary(c fiber.Ctx) error {
 	if catalog, err := docusage.ListActiveCatalogForHub(); err == nil {
 		hub.DocumentPackages = mapCatalogToHub(catalog)
 	}
-	return c.JSON(hub)
+	// Aviso global vigente (central). Va en la misma respuesta para no sumar un viaje; si falla, simplemente no viene.
+	return c.JSON(struct {
+		saas.BillingHub
+		Announcement *announcementsvc.View `json:"announcement,omitempty"`
+	}{hub, announcementshandler.Active(c.Query("product"))})
 }
 
 // ListInvoices GET /api/subscription/invoices (retrocompat)

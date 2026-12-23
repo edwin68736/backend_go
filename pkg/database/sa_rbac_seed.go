@@ -105,6 +105,11 @@ var SACentralPermissionCatalog = []saPermissionDef{
 	{Module: "app_releases", Action: "manage", Label: "Subir, publicar y retirar versiones de las apps"},
 	{Module: "app_releases", Action: "delete", Label: "Eliminar versiones de las apps (borra el instalador del disco)"},
 
+	// Avisos globales (modal en Tukifac/Tukichef al iniciar sesión).
+	{Module: "announcements", Action: "view", Label: "Ver los avisos globales"},
+	{Module: "announcements", Action: "manage", Label: "Crear, editar, activar y desactivar avisos globales"},
+	{Module: "announcements", Action: "delete", Label: "Eliminar avisos globales"},
+
 	{Module: "system", Action: "view_audit", Label: "Ver bitácora de auditoría (pantalla futura)"},
 
 	// Módulo «Gestión de Equipos» (pedidos, envíos, cobros y stock de equipos POS).

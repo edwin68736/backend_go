@@ -439,6 +439,7 @@ func MigrateCentral() error {
 		&CentralAjuste{},
 		&SaasExchangeRate{},
 		&AppRelease{},
+		&Announcement{},
 		&UbiRegion{},
 		&UbiProvincia{},
 		&UbiDistrito{},
