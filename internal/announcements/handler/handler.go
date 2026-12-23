@@ -169,10 +169,11 @@ func (h *Handler) Preview(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"body_html": service.SanitizeHTML(b.Body)})
 }
 
-// Active devuelve el aviso vigente para un producto (o nil). Lo usa el hub de suscripción.
-func Active(product string) *service.View {
+// ActiveForTenant GET /api/announcements/active?product=tukifac|tukichef — {announcement: {...}|null}.
+func (h *Handler) ActiveForTenant(c fiber.Ctx) error {
+	c.Set("Cache-Control", "no-store")
 	if database.CentralDB == nil {
-		return nil
+		return c.JSON(fiber.Map{"announcement": nil})
 	}
-	return svc().Active(product, time.Now())
+	return c.JSON(fiber.Map{"announcement": svc().Active(c.Query("product"), time.Now())})
 }

@@ -8,6 +8,7 @@ import (
 
 	"tukifac/config"
 	"tukifac/internal/accounting"
+	"tukifac/internal/announcements"
 	"tukifac/internal/appreleases"
 	"tukifac/internal/auth"
 	authHandler "tukifac/internal/auth/handler"
@@ -241,6 +242,7 @@ func Setup(app *fiber.App) {
 	catalogs.RegisterRoutes(tenantAPI)
 
 	tenantportal.RegisterRoutes(tenantAPI)
+	announcements.RegisterTenantRoutes(tenantAPI)
 	dashboard.RegisterRoutes(tenantAPI)
 	company.RegisterRoutes(tenantAPI)
 	users.RegisterRoutes(tenantAPI)

@@ -20,3 +20,11 @@ func RegisterRoutes(saAPI fiber.Router) {
 	saAPI.Post("/announcements/:id/deactivate", p("announcements.manage"), h.Deactivate)
 	saAPI.Delete("/announcements/:id", p("announcements.delete"), h.Delete)
 }
+
+// RegisterTenantRoutes monta GET /api/announcements/active en el grupo autenticado del tenant. SIN permiso de rol
+// a propósito: el aviso es para todo usuario que inicia sesión (cajeros y estaciones PIN incluidos), a diferencia
+// de /subscription/summary, que exige subscription.view. No toca la BD del tenant: lee la central (con caché).
+func RegisterTenantRoutes(api fiber.Router) {
+	h := handler.New()
+	api.Get("/announcements/active", h.ActiveForTenant)
+}
