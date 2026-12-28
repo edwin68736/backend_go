@@ -438,6 +438,8 @@ func (h *ProductHandler) UpdateAPI(c fiber.Ctx) error {
 		ComboGroups *[]comboGroupBody `json:"combo_groups"`
 		// nil = no tocar las sucursales; [] = disponible en todas (ver pkg/productbranch).
 		BranchIDs *[]uint `json:"branch_ids"`
+		// PriceBranchID: sale_price es el precio propio de esa sucursal (price_branch_id del listado).
+		PriceBranchID uint `json:"price_branch_id"`
 	}
 	if err := c.Bind().JSON(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "datos inválidos"})
@@ -454,6 +456,9 @@ func (h *ProductHandler) UpdateAPI(c fiber.Ctx) error {
 	}
 	if resp, denied := h.productDenied(c, existing); denied {
 		return resp
+	}
+	if body.PriceBranchID > 0 && !branch.CanAccessBranch(c, body.PriceBranchID) {
+		return c.Status(403).JSON(fiber.Map{"error": "no tiene acceso a la sucursal de este precio", "code": branch.CodeBranchForbidden})
 	}
 	// Sucursales del producto: solo las accesibles; las que ya tenía en sucursales ajenas se conservan.
 	var scopedBranchIDs []uint
@@ -508,6 +513,7 @@ func (h *ProductHandler) UpdateAPI(c fiber.Ctx) error {
 		PreparationAreaID:    body.PreparationAreaID,
 		PreparationArea:      body.PreparationArea,
 		ModifierGroupIDs:     body.ModifierGroupIDs,
+		PriceBranchID:        body.PriceBranchID,
 	}
 	if body.ImageURL != nil {
 		input.ImageURL = *body.ImageURL

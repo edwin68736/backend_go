@@ -86,6 +86,9 @@ type ProductListItem struct {
 	// presentaciones. Su sale_price propio suele ser 0 (el precio real vive en cada presentación),
 	// así que el POS y los listados mostraban "Desde S/ 0.00".
 	MinPresentationPrice *float64 `json:"min_presentation_price,omitempty"`
+	// PriceBranchID: sucursal cuyo precio propio va en sale_price; 0 = es el precio global. Quien edita debe
+	// devolverlo en price_branch_id para que el cambio caiga en ese precio y no en el global.
+	PriceBranchID uint `json:"price_branch_id,omitempty"`
 }
 
 // PresentationStockRow es una fila de stock de una presentación en una sucursal (reportes).
@@ -419,10 +422,14 @@ func (s *ProductService) attachCategoryNames(products []database.TenantProduct, 
 	minPresentation := s.loadMinPresentationPrices(variantProductIDs(products))
 	out := make([]ProductListItem, len(products))
 	for i, p := range products {
-		if override, ok := branchPrices[p.ID]; ok {
+		override, hasOverride := branchPrices[p.ID]
+		if hasOverride {
 			p.SalePrice = override
 		}
 		item := ProductListItem{TenantProduct: p}
+		if hasOverride {
+			item.PriceBranchID = branchID
+		}
 		if p.CategoryID != nil {
 			item.CategoryName = catName[*p.CategoryID]
 		}
@@ -848,6 +855,9 @@ type ProductInput struct {
 	Presentations *[]ProductPresentationInput
 	// nil = no tocar combo; no-nil = reemplazar grupos (slice vacío = deja de ser combo).
 	ComboGroups *[]ComboGroupInput
+	// PriceBranchID (solo edición): SalePrice es el precio de esa sucursal. Si tiene precio propio activo se
+	// actualiza ese y el global no se toca; si no lo tiene, SalePrice es el global como siempre.
+	PriceBranchID uint
 }
 
 // ProductPresentationInput fila de presentación propia del producto (no es grupo global).
@@ -1238,6 +1248,22 @@ func (s *ProductService) Update(id uint, input ProductInput) ([]PresentationSync
 		}
 	}
 
+	var branchPrice database.TenantProductBranchPrice
+	var branchSalePrice float64
+	if input.PriceBranchID > 0 && !existing.IsSupply {
+		if err := s.db.Where("product_id = ? AND branch_id = ? AND active = ?", id, input.PriceBranchID, true).
+			Limit(1).Find(&branchPrice).Error; err != nil {
+			return nil, err
+		}
+		if branchPrice.ID > 0 {
+			if err := validateProductBranchPriceInput(input.SalePrice); err != nil {
+				return nil, err
+			}
+			branchSalePrice = input.SalePrice
+			input.SalePrice = existing.SalePrice
+		}
+	}
+
 	upd := map[string]interface{}{
 		"category_id":             input.CategoryID,
 		"brand_id":                input.BrandID,
@@ -1275,6 +1301,11 @@ func (s *ProductService) Update(id uint, input ProductInput) ([]PresentationSync
 	err = s.db.Model(&database.TenantProduct{}).Where("id = ?", id).Updates(upd).Error
 	if err != nil {
 		return nil, err
+	}
+	if branchPrice.ID > 0 {
+		if err := s.db.Model(&branchPrice).Update("sale_price", branchSalePrice).Error; err != nil {
+			return nil, err
+		}
 	}
 
 	if input.ModifierGroupIDs != nil {
