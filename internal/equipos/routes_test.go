@@ -81,6 +81,8 @@ func TestRoutes_requireExactPermission(t *testing.T) {
 		{"GET", "/equipos/provider/shalom/departments", "equipos.view"},
 		{"GET", "/equipos/provider/shalom/departments/15/provinces", "equipos.view"},
 		{"GET", "/equipos/provider/shalom/departments/15/provinces/1/districts", "equipos.view"},
+		{"POST", "/equipos/shalom-export/preview", "equipos.shipments"},
+		{"POST", "/equipos/shalom-export", "equipos.shipments"},
 		{"POST", "/equipos/orders/1/provider/link", "equipos.shipments"},
 		{"POST", "/equipos/orders/1/provider/refresh", "equipos.shipments"},
 		{"POST", "/equipos/orders/1/provider/tariff", "equipos.shipments"},

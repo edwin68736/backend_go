@@ -85,6 +85,9 @@ func RegisterRoutes(saAPI fiber.Router) {
 	saAPI.Get("/equipos/customers/:id/account", p("equipos.payments_view"), h.CustomerAccount)
 	saAPI.Get("/equipos/customers/:id/open-balances", p("equipos.payments_view"), h.OpenBalances)
 
+	// Excel de carga masiva de Shalom con los pedidos seleccionados.
+	saAPI.Post("/equipos/shalom-export/preview", p("equipos.shipments"), h.ShalomExportPreview)
+	saAPI.Post("/equipos/shalom-export", p("equipos.shipments"), h.ShalomExport)
 	saAPI.Get("/equipos/orders", p("equipos.view"), h.ListOrders)
 	saAPI.Get("/equipos/orders/users", p("equipos.view"), h.OrderUsers)
 	saAPI.Get("/equipos/orders/assignable-users", middleware.RequireSuperAdminOnly(), h.AssignableUsers)
