@@ -222,7 +222,7 @@ func (s *Service) shalomRows(ids []uint) ([]ShalomPreviewRow, *shalomCatalog, er
 			origin = carrier.DefaultOriginAgencyID
 		}
 		if origin == nil || agencies[*origin].Name == "" {
-			r.Problems = append(r.Problems, "Falta la agencia de origen")
+			r.Problems = append(r.Problems, "Falta la agencia de origen: marca una por defecto en Transportistas → Agencias (estrella) o elígela en el pedido")
 		} else if name, ok := shalomMatch(cat.origins, agencies[*origin].Name); ok {
 			r.Origin = name
 		} else {

@@ -315,3 +315,34 @@ func TestShalomXLSXFullCapacity(t *testing.T) {
 		t.Fatal("debe rechazar más filas que la plantilla")
 	}
 }
+
+// Los pedidos creados antes de marcar el origen por defecto se guardaron sin origen: deben salir con el actual.
+func TestShalomExport_origenPorDefectoEnPedidosSinOrigen(t *testing.T) {
+	f, _, dest := shalomFixture(t)
+	o := shalomOrder(t, f, func(in *OrderInput) {
+		in.CustomerPhone = "987654321"
+		in.CustomerDocNumber = "12345678"
+		in.Shipment.DestinationAgencyID = &dest.ID
+	})
+	if err := f.s.db.Model(&database.EquipShipment{}).Where("order_id = ?", o.ID).Update("origin_agency_id", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	pre, err := f.s.ShalomExportPreview([]uint{o.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := pre.Rows[0]; r.Origin != "ZAMACOLA" || len(r.Problems) != 0 {
+		t.Fatalf("con origen por defecto: %+v", r)
+	}
+
+	if err := f.s.db.Model(f.carrier).Update("default_origin_agency_id", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	pre, err = f.s.ShalomExportPreview([]uint{o.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := pre.Rows[0]; r.Origin != "" || len(r.Problems) != 1 {
+		t.Fatalf("sin origen por defecto: %+v", r)
+	}
+}
