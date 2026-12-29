@@ -231,6 +231,9 @@ func BuildPurchaseSnapshot(db *gorm.DB, p *database.TenantPurchase) *PrintSnapsh
 	var branch database.TenantBranch
 	if db.First(&branch, p.BranchID).Error == nil {
 		pd.Branch = PrintBranch{Name: branch.Name, Address: branch.Address}
+		if tn := strings.TrimSpace(branch.TradeName); tn != "" {
+			pd.Company.TradeName = tn
+		}
 		if addr := strings.TrimSpace(branch.Address); addr != "" {
 			pd.Company.Address = addr
 		}

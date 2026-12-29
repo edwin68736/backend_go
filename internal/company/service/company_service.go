@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 	"tukifac/pkg/branchscope"
 
 	"tukifac/pkg/branch"
@@ -440,6 +441,16 @@ func (s *CompanyService) SetBranchUbigeo(id uint, ubigeo string) error {
 		}
 	}
 	return s.db.Model(&database.TenantBranch{}).Where("id = ?", id).Update("ubigeo", ubigeo).Error
+}
+
+// SetBranchTradeName guarda el nombre comercial propio de la sucursal; vacío = vuelve a usar el de la empresa.
+func (s *CompanyService) SetBranchTradeName(id uint, tradeName string) error {
+	tradeName = strings.TrimSpace(tradeName)
+	// La BD local no es estricta: sin esto un nombre largo se truncaría en silencio.
+	if utf8.RuneCountInString(tradeName) > 255 {
+		return errors.New("el nombre comercial no puede pasar de 255 caracteres")
+	}
+	return s.db.Model(&database.TenantBranch{}).Where("id = ?", id).Update("trade_name", tradeName).Error
 }
 
 // BranchDeleteBlockedError la sucursal no se puede eliminar por una regla de negocio (mensaje apto para el usuario).

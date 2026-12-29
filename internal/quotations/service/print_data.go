@@ -117,6 +117,9 @@ func BuildPrintDataForQuotation(db *gorm.DB, quotationID uint) (*salessvc.PrintD
 	var branch database.TenantBranch
 	if db.First(&branch, q.BranchID).Error == nil {
 		pd.Branch = salessvc.PrintBranch{Name: branch.Name, Address: branch.Address}
+		if tn := strings.TrimSpace(branch.TradeName); tn != "" {
+			pd.Company.TradeName = tn
+		}
 		if addr := strings.TrimSpace(branch.Address); addr != "" {
 			pd.Company.Address = addr
 			pd.Company.Location = database.UbigeoLabel(db, branch.Ubigeo) // ubigeo propio de la sucursal; vacío si no lo tiene (el de la empresa no describe esta dirección)

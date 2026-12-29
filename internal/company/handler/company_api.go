@@ -345,7 +345,8 @@ func (h *CompanyHandler) CreateBranchAPI(c fiber.Ctx) error {
 		Address            string `json:"address"`
 		Phone              string `json:"phone"`
 		FiscalDomicileCode string `json:"fiscal_domicile_code"`
-		Ubigeo             *string `json:"ubigeo"` // nil = no cambiar
+		Ubigeo             *string `json:"ubigeo"`     // nil = no cambiar
+		TradeName          *string `json:"trade_name"` // nil = no cambiar
 		IsMain             bool   `json:"is_main"`
 	}
 	if err := c.Bind().JSON(&body); err != nil {
@@ -367,6 +368,12 @@ func (h *CompanyHandler) CreateBranchAPI(c fiber.Ctx) error {
 		}
 		b.Ubigeo = strings.TrimSpace(*body.Ubigeo)
 	}
+	if body.TradeName != nil {
+		if err := service.NewCompanyService(db(c)).SetBranchTradeName(b.ID, *body.TradeName); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+		b.TradeName = strings.TrimSpace(*body.TradeName)
+	}
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"success": true, "data": b})
 }
 
@@ -381,7 +388,8 @@ func (h *CompanyHandler) UpdateBranchAPI(c fiber.Ctx) error {
 		Address            string `json:"address"`
 		Phone              string `json:"phone"`
 		FiscalDomicileCode string `json:"fiscal_domicile_code"`
-		Ubigeo             *string `json:"ubigeo"` // nil = no cambiar
+		Ubigeo             *string `json:"ubigeo"`     // nil = no cambiar
+		TradeName          *string `json:"trade_name"` // nil = no cambiar
 		IsMain             bool   `json:"is_main"`
 	}
 	if err := c.Bind().JSON(&body); err != nil {
@@ -402,6 +410,11 @@ func (h *CompanyHandler) UpdateBranchAPI(c fiber.Ctx) error {
 	}
 	if body.Ubigeo != nil {
 		if err := service.NewCompanyService(db(c)).SetBranchUbigeo(uint(id), *body.Ubigeo); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+	}
+	if body.TradeName != nil {
+		if err := service.NewCompanyService(db(c)).SetBranchTradeName(uint(id), *body.TradeName); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 		}
 	}

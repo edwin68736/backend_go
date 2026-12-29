@@ -315,7 +315,7 @@ func (s *BillingService) emitInvoiceDocument(saleID uint, companyCfg *database.T
 	}
 	var legends []facturador.InvoiceLegend
 	facturador.SetSUNATLegend1000(&legends, sunatTotals.MtoImpVenta, tipoMoneda)
-	nombreComercial := companyCfg.TradeName
+	nombreComercial := database.BranchTradeName(s.db, sale.BranchID, companyCfg.TradeName)
 	if nombreComercial == "" {
 		nombreComercial = companyCfg.BusinessName
 	}
@@ -1890,6 +1890,10 @@ func (s *BillingService) CreateAndSendDespatch(input CreateDespatchInput) (*data
 		return nil, fmt.Errorf("serie no válida: %w", err)
 	}
 	sunatCode := strings.TrimSpace(series.SunatCode)
+	// Nombre comercial de la sucursal emisora (si tiene uno propio).
+	if tn := database.BranchTradeName(s.db, docBranchID(s.db, input.BranchID, series), ""); tn != "" {
+		nombreComercial = tn
+	}
 	if sunatCode != "09" && sunatCode != "31" {
 		return nil, errors.New("Debe configurar una serie para Guía de Remisión Remitente (09) o Guía de Remisión Transportista (31) en Empresa → Series")
 	}
@@ -2397,6 +2401,9 @@ func (s *BillingService) CreateAndSendRetention(input CreateRetentionInput) (*da
 
 		payload.Serie = seriesRec.Series
 		payload.Correlativo = correlativoStr
+		if tn := database.BranchTradeName(tx, docBranchID(tx, input.BranchID, seriesRec), ""); tn != "" {
+			payload.Company.NombreComercial = tn
+		}
 		payloadJSON, _ := json.Marshal(payload)
 
 		retSale = database.TenantSale{
@@ -2646,6 +2653,9 @@ func (s *BillingService) CreateAndSendPerception(input CreatePerceptionInput) (*
 
 		payload.Serie = seriesRec.Series
 		payload.Correlativo = correlativoStr
+		if tn := database.BranchTradeName(tx, docBranchID(tx, input.BranchID, seriesRec), ""); tn != "" {
+			payload.Company.NombreComercial = tn
+		}
 		payloadJSON, _ := json.Marshal(payload)
 
 		percSale = database.TenantSale{

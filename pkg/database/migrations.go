@@ -901,6 +901,9 @@ func (TenantUserBranch) TableName() string { return "tenant_user_branches" }
 type TenantBranch struct {
 	ID                 uint   `gorm:"primaryKey" json:"id"`
 	Name               string `gorm:"size:255;not null" json:"name"`
+	// TradeName: nombre comercial con el que esta sucursal emite sus comprobantes. Vacío = el de la empresa
+	// (TenantCompanyConfig.TradeName). `Name` es solo la etiqueta interna («Principal», «Almacén»…). Ver BranchTradeName.
+	TradeName          string `gorm:"size:255;not null;default:''" json:"trade_name"`
 	Address            string `gorm:"size:255" json:"address"`
 	Phone              string `gorm:"size:50" json:"phone"`
 	FiscalDomicileCode string `gorm:"size:20" json:"fiscal_domicile_code"`

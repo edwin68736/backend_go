@@ -230,7 +230,7 @@ func (s *BillingService) buildNotePayload(noteSaleID uint) (*facturador.NotePayl
 		return nil, err
 	}
 	sunatTotals := ComputeInvoiceSunatTotals(items, noteSale.Total)
-	nombreComercial := companyCfg.TradeName
+	nombreComercial := database.BranchTradeName(s.db, noteSale.BranchID, companyCfg.TradeName)
 	if nombreComercial == "" {
 		nombreComercial = companyCfg.BusinessName
 	}
