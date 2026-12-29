@@ -15,6 +15,7 @@ import (
 
 	"tukifac/config"
 	companysvc "tukifac/internal/company/service"
+	subsservice "tukifac/internal/subscriptions/service"
 	"tukifac/internal/superadmin/service"
 	"tukifac/pkg/database"
 	"tukifac/pkg/facturador"
@@ -35,7 +36,8 @@ func NewTenantHandler() *TenantHandler {
 	return &TenantHandler{svc: service.NewTenantService()}
 }
 
-// GET /api/superadmin/tenants?q=&status=&region_id=&provincia_id=&created_from=&created_to=&page=&per_page=
+// GET /api/superadmin/tenants?q=&status=&region_id=&provincia_id=&created_from=&created_to=
+// &plan_id=&billed_months=&end_from=&end_to=&rubro=&sunat_env=&no_phone=1&sort=&dir=&page=&per_page=
 func (h *TenantHandler) ListAPI(c fiber.Ctx) error {
 	page, _ := strconv.Atoi(c.Query("page", "1"))
 	perPage, _ := strconv.Atoi(c.Query("per_page", "25"))
@@ -49,8 +51,22 @@ func (h *TenantHandler) ListAPI(c fiber.Ctx) error {
 		// Fecha de activación (= created_at, ver TenantListParams).
 		CreatedFrom: c.Query("created_from"),
 		CreatedTo:   c.Query("created_to"),
-		Page:        page,
-		PerPage:     perPage,
+		// Filtros sobre la suscripción vigente y orden (ver service.tenantSortColumns).
+		PlanID:       uint(fiber.Query[uint](c, "plan_id")),
+		BilledMonths: fiber.Query[int](c, "billed_months"),
+		EndFrom:      c.Query("end_from"),
+		EndTo:        c.Query("end_to"),
+		Rubro:        c.Query("rubro"),
+		SunatEnv:     c.Query("sunat_env"),
+		NoPhone:      c.Query("no_phone") == "1",
+		Seller:       c.Query("seller"),
+		Channel:      c.Query("channel"),
+		Onboarding:   c.Query("onboarding"),
+		Training:     c.Query("training"),
+		Sort:         c.Query("sort"),
+		Dir:          c.Query("dir"),
+		Page:         page,
+		PerPage:      perPage,
 	})
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -62,10 +78,36 @@ func (h *TenantHandler) ListAPI(c fiber.Ctx) error {
 		planNames[t.ID] = t.Plan
 	}
 	planRefs, _ := h.svc.PlanRefsByTenantIDs(ids, planNames)
+	subs, err := subsservice.CurrentByTenants(tenants)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	profiles, err := h.svc.ProfilesByTenantIDs(ids)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	notices, err := h.svc.LastNoticesByTenantIDs(ids)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	emitted, err := h.svc.EmittedTenantIDs(ids)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
 	out := make([]fiber.Map, 0, len(tenants))
 	for _, t := range tenants {
 		m := withPlanRef(enrichTenantMap(&t), planRefs[t.ID])
 		m["billing_enabled"] = billingByTenant[t.ID]
+		if sub, ok := subs[t.ID]; ok {
+			m["subscription"] = sub
+		}
+		if profile, ok := profiles[t.ID]; ok {
+			m["profile"] = profile
+		}
+		if notice, ok := notices[t.ID]; ok {
+			m["last_notice"] = notice
+		}
+		m["has_emitted"] = emitted[t.ID]
 		out = append(out, m)
 	}
 	return c.JSON(fiber.Map{

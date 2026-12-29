@@ -269,34 +269,161 @@ type TenantListParams struct {
 	// necesidad de mirar la suscripción.
 	CreatedFrom string
 	CreatedTo   string
-	Page        int
-	PerPage     int
+	// Filtros sobre la suscripción vigente (la última no cancelada).
+	PlanID       uint
+	BilledMonths int
+	// EndFrom/EndTo: vencimiento (YYYY-MM-DD, inclusive).
+	EndFrom string
+	EndTo   string
+	Rubro   string // general | gastronomico
+	SunatEnv string // production | demo
+	NoPhone bool
+	// Filtros de la ficha comercial.
+	Seller  string
+	Channel string
+	// Onboarding: altas con algún paso pendiente: "any" | "form" | "training" | "emission".
+	Onboarding string
+	// Training filtra por estado de capacitación (p. ej. "scheduled" para la agenda).
+	Training string
+	// Sort es una clave de tenantSortColumns; vacía o desconocida = fecha de activación.
+	Sort string
+	Dir  string // asc | desc; vacía = la natural de la columna
+	Page    int
+	PerPage int
 }
 
 func (s *TenantService) applyTenantFilters(q *gorm.DB, query, status, regionID, provinciaID, createdFrom, createdTo string) *gorm.DB {
 	if query != "" {
-		q = q.Where("name LIKE ? OR slug LIKE ? OR ruc LIKE ? OR address LIKE ? OR email LIKE ?",
-			"%"+query+"%", "%"+query+"%", "%"+query+"%", "%"+query+"%", "%"+query+"%")
+		like := "%"+query+"%"
+		// Columnas calificadas: el listado se une con suscripciones y planes, que repiten nombres.
+		q = q.Where("tenants.name LIKE ? OR tenants.slug LIKE ? OR tenants.ruc LIKE ? OR tenants.address LIKE ? OR tenants.email LIKE ? OR tenants.phone LIKE ? OR tp.contact_name LIKE ? OR tp.contact_phone LIKE ?",
+			like, like, like, like, like, like, like, like)
 	}
 	if status != "" {
-		q = q.Where("status = ?", status)
+		q = q.Where("tenants.status = ?", status)
 	}
 	if regionID != "" && len(regionID) >= 2 {
 		prefix := regionID
 		if len(prefix) > 2 {
 			prefix = prefix[:2]
 		}
-		q = q.Where("ubigeo LIKE ?", prefix+"%")
+		q = q.Where("tenants.ubigeo LIKE ?", prefix+"%")
 	}
 	if provinciaID != "" && len(provinciaID) >= 4 {
 		prefix := provinciaID[:4]
-		q = q.Where("ubigeo LIKE ?", prefix+"%")
+		q = q.Where("tenants.ubigeo LIKE ?", prefix+"%")
 	}
 	if from, err := time.Parse("2006-01-02", createdFrom); err == nil {
-		q = q.Where("created_at >= ?", from)
+		q = q.Where("tenants.created_at >= ?", from)
 	}
 	if to, err := time.Parse("2006-01-02", createdTo); err == nil {
-		q = q.Where("created_at < ?", to.AddDate(0, 0, 1))
+		q = q.Where("tenants.created_at < ?", to.AddDate(0, 0, 1))
+	}
+	return q
+}
+
+// currentSubscriptionJoin une cada empresa con su suscripción vigente (misma regla que
+// computeTenantView: la última no cancelada).
+const currentSubscriptionJoin = `LEFT JOIN saas_subscriptions cs ON cs.id = (
+	SELECT s.id FROM saas_subscriptions s
+	WHERE s.tenant_id = tenants.id AND s.status <> 'cancelled'
+	ORDER BY s.created_at DESC, s.id DESC LIMIT 1)`
+
+const tenantProfileJoin = "LEFT JOIN saas_tenant_profiles tp ON tp.tenant_id = tenants.id"
+
+type tenantSort struct {
+	column string
+	desc   bool // dirección natural
+}
+
+// tenantSortColumns es la lista blanca de orden: el valor de `sort` nunca llega al SQL.
+var tenantSortColumns = map[string]tenantSort{
+	"name":       {column: "tenants.name"},
+	"ruc":        {column: "tenants.ruc"},
+	"status":     {column: "tenants.status"},
+	"created_at": {column: "tenants.created_at", desc: true},
+	"plan":       {column: "sp.name"},
+	"cycle":      {column: "cs.billed_months", desc: true},
+	"end_date":   {column: "cs.end_date"},
+	// NULLIF: una ficha guardada sin vendedor/canal cuenta como sin dato (va al final).
+	"seller":  {column: "NULLIF(tp.seller, '')"},
+	"channel": {column: "NULLIF(tp.channel, '')"},
+	"training": {column: "NULLIF(tp.training_at, '')"},
+}
+
+func tenantOrder(sortKey, dir string) string {
+	s, ok := tenantSortColumns[sortKey]
+	if !ok {
+		s = tenantSortColumns["created_at"]
+	}
+	desc := s.desc
+	switch dir {
+	case "asc":
+		desc = false
+	case "desc":
+		desc = true
+	}
+	direction := " ASC"
+	if desc {
+		direction = " DESC"
+	}
+	// Sin dato (empresa sin suscripción) siempre al final; el id desempata para que la
+	// paginación no repita ni salte filas.
+	return "(" + s.column + " IS NULL) ASC, " + s.column + direction + ", tenants.id DESC"
+}
+
+func applySubscriptionFilters(q *gorm.DB, p TenantListParams) *gorm.DB {
+	if p.PlanID > 0 {
+		q = q.Where("cs.plan_id = ?", p.PlanID)
+	}
+	if p.BilledMonths > 0 {
+		q = q.Where("cs.billed_months = ?", p.BilledMonths)
+	}
+	// time.Local: la misma zona con que el driver escribe end_date (ver SubscriptionService.List).
+	if from, err := time.ParseInLocation("2006-01-02", p.EndFrom, time.Local); err == nil {
+		q = q.Where("cs.end_date >= ?", from)
+	}
+	if to, err := time.ParseInLocation("2006-01-02", p.EndTo, time.Local); err == nil {
+		q = q.Where("cs.end_date < ?", to.AddDate(0, 0, 1))
+	}
+	if p.Rubro != "" {
+		q = q.Where("tenants.rubro = ?", p.Rubro)
+	}
+	switch p.SunatEnv {
+	case "production":
+		q = q.Where("tenants.sunat_env_mode = ?", "production")
+	case "demo":
+		q = q.Where("COALESCE(tenants.sunat_env_mode, '') <> ?", "production")
+	}
+	if p.NoPhone {
+		q = q.Where("TRIM(COALESCE(tenants.phone, '')) = ''")
+	}
+	if p.Seller != "" {
+		q = q.Where("tp.seller = ?", p.Seller)
+	}
+	if p.Channel != "" {
+		q = q.Where("tp.channel = ?", p.Channel)
+	}
+	// "pending" incluye a las empresas sin ficha.
+	if p.Training == "pending" {
+		q = q.Where("COALESCE(tp.training_status, '') = ''")
+	} else if p.Training != "" {
+		q = q.Where("tp.training_status = ?", p.Training)
+	}
+	const (
+		noForm     = "COALESCE(tp.form_received, 0) = 0"
+		noTraining = "COALESCE(tp.training_status, '') <> 'done'"
+		noEmission = "NOT " + hasEmittedSQL
+	)
+	pending := map[string]string{
+		"any":      "(" + noForm + " OR " + noTraining + " OR " + noEmission + ")",
+		"form":     noForm,
+		"training": noTraining,
+		"emission": noEmission,
+	}
+	if cond, ok := pending[p.Onboarding]; ok {
+		// Una empresa dada de baja o desactivada no es un alta por completar.
+		q = q.Where(cond).Where("tenants.status <> ?", "inactive").Where("COALESCE(tp.churn_date, '') = ''")
 	}
 	return q
 }
@@ -305,10 +432,11 @@ func (s *TenantService) applyTenantFilters(q *gorm.DB, query, status, regionID, 
 func (s *TenantService) List(params TenantListParams) ([]database.Tenant, int64, error) {
 	page, perPage := pagination.Normalize(params.Page, params.PerPage)
 	q := s.applyTenantFilters(
-		s.db.Model(&database.Tenant{}),
+		s.db.Model(&database.Tenant{}).Joins(currentSubscriptionJoin).Joins(tenantProfileJoin),
 		params.Query, params.Status, params.RegionID, params.ProvinciaID,
 		params.CreatedFrom, params.CreatedTo,
 	)
+	q = applySubscriptionFilters(q, params)
 
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
@@ -316,7 +444,9 @@ func (s *TenantService) List(params TenantListParams) ([]database.Tenant, int64,
 	}
 
 	var tenants []database.Tenant
-	err := q.Order("created_at DESC").
+	err := q.Select("tenants.*").
+		Joins("LEFT JOIN saas_plans sp ON sp.id = cs.plan_id").
+		Order(tenantOrder(params.Sort, params.Dir)).
 		Limit(perPage).
 		Offset(pagination.Offset(page, perPage)).
 		Find(&tenants).Error

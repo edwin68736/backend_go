@@ -81,6 +81,12 @@ func RegisterRoutes(app *fiber.App) {
 	saAPI.Post("/pse/empresas", middleware.RequireSAPermission("facturador.manage"), tenantHandler.CreatePSEEmpresaAPI)
 	saAPI.Put("/pse/empresas/:id", middleware.RequireSAPermission("facturador.manage"), tenantHandler.UpdatePSEEmpresaAPI)
 	saAPI.Patch("/pse/empresas/:id/toggle", middleware.RequireSAPermission("facturador.manage"), tenantHandler.TogglePSEEmpresaAPI)
+	// Ficha comercial y seguimiento. profile-options va antes de /tenants/:id.
+	saAPI.Get("/tenants/profile-options", middleware.RequireSAPermission("empresas.view"), tenantHandler.ProfileOptionsAPI)
+	saAPI.Get("/tenants/report", middleware.RequireSAPermission("empresas.view"), tenantHandler.ReportAPI)
+	saAPI.Get("/tenants/:id/profile", middleware.RequireSAPermission("empresas.view"), tenantHandler.GetProfileAPI)
+	saAPI.Put("/tenants/:id/profile", middleware.RequireSAPermission("empresas.update"), tenantHandler.SaveProfileAPI)
+	saAPI.Post("/tenants/:id/notes", middleware.RequireSAPermission("empresas.update"), tenantHandler.AddNoteAPI)
 	saAPI.Get("/tenants/:id", middleware.RequireSAPermission("empresas.view"), tenantHandler.GetAPI)
 	// empresas.master_access: permiso real y otorgable (no bypass-only) — ver comentario en
 	// MasterAccessAPI. empresas.update NUNCA implica esto (el módulo "empresas" no tiene ".manage").

@@ -29,6 +29,8 @@ func PurgeTenantCentralData(db *gorm.DB, tenantID uint) error {
 			&SaasTenantDocumentPackage{},
 			&SaasNotificationLog{},
 			&SaasSubscriptionEvent{},
+			&SaasTenantProfile{},
+			&SaasTenantNote{},
 			&SaasPayment{},
 			&SaasBillingCycle{},
 			&SaasSubscription{},
