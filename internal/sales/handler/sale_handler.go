@@ -14,6 +14,7 @@ import (
 	prepaymentsvc "tukifac/internal/prepayment"
 	quotationsvc "tukifac/internal/quotations/service"
 	"tukifac/internal/exportacion"
+	"tukifac/internal/doccopy"
 	"tukifac/internal/sales/branchguard"
 	"tukifac/internal/sales/nvdisplay"
 	"tukifac/internal/sales/service"
@@ -700,6 +701,26 @@ func (h *SaleHandler) GetAPI(c fiber.Ctx) error {
 		out["linked_perception"] = linked
 	}
 	return c.JSON(out)
+}
+
+// CopyDraftAPI GET /api/sales/:id/copy — borrador para duplicar una nota de venta (solo lectura).
+func (h *SaleHandler) CopyDraftAPI(c fiber.Ctx) error {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 32)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "ID inválido"})
+	}
+	sale, err := service.NewSaleService(db(c)).GetByID(uint(id))
+	if err != nil || !branch.RecordReadable(c, sale.BranchID) {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "No encontrado"})
+	}
+	if !nvdisplay.IsNotaVentaDocType(sale.DocType) {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Solo se pueden duplicar notas de venta"})
+	}
+	draft, err := doccopy.FromSale(db(c), *sale, branch.ActiveBranchID(c))
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(draft)
 }
 
 // EmailReceiptAPI POST /api/sales/:id/email-receipt — envía PDF ticket al correo del cliente.

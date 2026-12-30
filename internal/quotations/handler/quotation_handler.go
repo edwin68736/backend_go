@@ -7,6 +7,7 @@ import (
 	"time"
 
 	billingSvc "tukifac/internal/billing/service"
+	"tukifac/internal/doccopy"
 	quotationsvc "tukifac/internal/quotations/service"
 	salessvc "tukifac/internal/sales/service"
 	"tukifac/pkg/branch"
@@ -143,6 +144,23 @@ func (h *QuotationHandler) GetAPI(c fiber.Ctx) error {
 		out["print_data"] = printData
 	}
 	return c.JSON(out)
+}
+
+// GET /api/quotations/:id/copy — borrador para duplicar (solo lectura).
+func (h *QuotationHandler) CopyDraftAPI(c fiber.Ctx) error {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 32)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "ID inválido"})
+	}
+	svc := quotationsvc.NewQuotationService(db(c))
+	if err := canAccessQuotation(c, svc, uint(id)); err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
+	}
+	draft, err := doccopy.FromQuotation(db(c), uint(id), branch.ActiveBranchID(c))
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(draft)
 }
 
 // POST /api/quotations

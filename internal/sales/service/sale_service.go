@@ -2695,6 +2695,11 @@ func alignPaymentsToSaleTotal(pays []PaymentInput, total float64) []PaymentInput
 	return out
 }
 
+// InferPriceIncludesIgv expone la deducción a quien reconstruye líneas desde una venta guardada (copiar documentos).
+func InferPriceIncludesIgv(db *gorm.DB, it database.TenantSaleItem, taxCfg tax.Config) bool {
+	return inferPriceIncludesIgvFromSaleItem(db, it, taxCfg)
+}
+
 // inferPriceIncludesIgvFromSaleItem deduce si el precio unitario de la línea ya incluye IGV,
 // comparando el total almacenado con el recálculo tributario (evita desfase al emitir boleta/factura desde NV).
 func inferPriceIncludesIgvFromSaleItem(db *gorm.DB, it database.TenantSaleItem, taxCfg tax.Config) bool {

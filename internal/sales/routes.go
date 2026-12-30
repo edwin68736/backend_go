@@ -39,5 +39,7 @@ func RegisterRoutes(api fiber.Router) {
 	api.Get("/sales/availability", mod, loadRest, middleware.RequireSaleAvailabilityAccess(), h.AvailabilityAPI)
 	api.Post("/sales/availability/check", mod, loadRest, middleware.RequireSaleAvailabilityAccess(), h.CheckAvailabilityAPI)
 	api.Get("/sales/:id", mod, loadRest, middleware.RequireSalesAccess("view"), h.GetAPI)
+	// Borrador para «Duplicar» una nota de venta: pide el mismo permiso que crear.
+	api.Get("/sales/:id/copy", mod, loadRest, middleware.RequireSalesAccess("create"), h.CopyDraftAPI)
 	api.Post("/sales/:id/email-receipt", mod, loadRest, middleware.RequireSalesAccess("view"), h.EmailReceiptAPI)
 }

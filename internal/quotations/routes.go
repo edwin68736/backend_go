@@ -22,6 +22,8 @@ func RegisterRoutes(api fiber.Router) {
 
 	api.Get("/quotations", mod, view, h.ListAPI)
 	api.Get("/quotations/:id", mod, view, h.GetAPI)
+	// Borrador para «Duplicar»: pide el mismo permiso que crear.
+	api.Get("/quotations/:id/copy", mod, create, h.CopyDraftAPI)
 	api.Post("/quotations", mod, create, h.CreateAPI)
 	api.Patch("/quotations/:id", mod, edit, h.UpdateAPI)
 	api.Delete("/quotations/:id", mod, del, h.DeleteAPI)

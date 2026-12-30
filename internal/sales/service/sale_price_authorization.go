@@ -101,44 +101,10 @@ func validateAuthorizedPricesFX(db *gorm.DB, branchID uint, items []SaleItemInpu
 			continue
 		}
 
-		// Producto "normal" (sin SaleUnit): resuelve su propio precio por sucursal si existe
-		// (TenantProductBranchPrice) — nunca activa el selector de unidad del POS, a diferencia
-		// de un SaleUnit con override (ver comentario del modelo). Las ramas de abajo
-		// (usesSaleUnit / presentación) sobrescriben este valor incondicionalmente cuando aplican.
-		basePrice, err := productprice.ResolveSalePrice(db, product.ID, branchID, product.SalePrice)
-		if err != nil {
-			return fmt.Errorf("no se pudo resolver el precio de '%s': %w", saleItemLabel(item), err)
-		}
 		usesSaleUnit := item.SaleUnitID != nil && *item.SaleUnitID > 0
-		switch {
-		case usesSaleUnit:
-			// Precio autorizado de una unidad de venta = su precio de sucursal (si existe y está
-			// activo) o su precio global — nunca se multiplica por ConversionFactor. No combina
-			// con presentación ni con extras — validateSaleUnits ya rechaza esa combinación antes
-			// de llegar acá. resolveSaleUnitForLine (llamado en validateSaleUnits) ya confirmó que
-			// la SaleUnit pertenece a este producto; se le pasa product.ID también a ResolvePrice
-			// como defensa adicional (Fase 6.1), no porque haga falta en este camino.
-			resolved, err := saleunit.ResolvePrice(db, product.ID, *item.SaleUnitID, branchID, saleUnitPriceLevel)
-			if err != nil {
-				return fmt.Errorf("unidad de venta inválida para '%s': %w", saleItemLabel(item), err)
-			}
-			basePrice = resolved
-		case product.HasVariants && item.PresentationID != nil && *item.PresentationID > 0:
-			var presentation database.TenantProductPresentation
-			if err := db.Where("id = ? AND product_id = ?", *item.PresentationID, product.ID).
-				First(&presentation).Error; err != nil {
-				return fmt.Errorf("presentación inválida para '%s'", saleItemLabel(item))
-			}
-			basePrice = presentation.SalePrice
-		}
-
-		var extrasSum float64
-		if !usesSaleUnit {
-			var err error
-			extrasSum, err = sumModifierExtras(db, product.ID, item.ModifiersJSON)
-			if err != nil {
-				return err
-			}
+		basePrice, extrasSum, err := catalogLinePrice(db, branchID, product, item)
+		if err != nil {
+			return err
 		}
 
 		// Las unidades de venta pueden costar menos de un céntimo por unidad (gramo, mililitro: S/ 0.0045),
@@ -172,6 +138,63 @@ func validateAuthorizedPricesFX(db *gorm.DB, branchID uint, items []SaleItemInpu
 		}
 	}
 	return nil
+}
+
+// catalogLinePrice precio de catálogo (soles) de una línea de producto en una sucursal: base (sucursal, unidad de venta o
+// presentación) y suma de extras. Es la única regla de «cuánto vale hoy»: la usan la autorización y la copia de documentos.
+func catalogLinePrice(db *gorm.DB, branchID uint, product database.TenantProduct, item SaleItemInput) (float64, float64, error) {
+	// Producto "normal" (sin SaleUnit): resuelve su propio precio por sucursal si existe
+	// (TenantProductBranchPrice) — nunca activa el selector de unidad del POS, a diferencia
+	// de un SaleUnit con override (ver comentario del modelo). Las ramas de abajo
+	// (usesSaleUnit / presentación) sobrescriben este valor incondicionalmente cuando aplican.
+	basePrice, err := productprice.ResolveSalePrice(db, product.ID, branchID, product.SalePrice)
+	if err != nil {
+		return 0, 0, fmt.Errorf("no se pudo resolver el precio de '%s': %w", saleItemLabel(item), err)
+	}
+	usesSaleUnit := item.SaleUnitID != nil && *item.SaleUnitID > 0
+	switch {
+	case usesSaleUnit:
+		// Precio autorizado de una unidad de venta = su precio de sucursal (si existe y está
+		// activo) o su precio global — nunca se multiplica por ConversionFactor. No combina
+		// con presentación ni con extras — validateSaleUnits ya rechaza esa combinación antes
+		// de llegar acá. resolveSaleUnitForLine (llamado en validateSaleUnits) ya confirmó que
+		// la SaleUnit pertenece a este producto; se le pasa product.ID también a ResolvePrice
+		// como defensa adicional (Fase 6.1), no porque haga falta en este camino.
+		resolved, err := saleunit.ResolvePrice(db, product.ID, *item.SaleUnitID, branchID, saleUnitPriceLevel)
+		if err != nil {
+			return 0, 0, fmt.Errorf("unidad de venta inválida para '%s': %w", saleItemLabel(item), err)
+		}
+		basePrice = resolved
+	case product.HasVariants && item.PresentationID != nil && *item.PresentationID > 0:
+		var presentation database.TenantProductPresentation
+		if err := db.Where("id = ? AND product_id = ?", *item.PresentationID, product.ID).
+			First(&presentation).Error; err != nil {
+			return 0, 0, fmt.Errorf("presentación inválida para '%s'", saleItemLabel(item))
+		}
+		basePrice = presentation.SalePrice
+	}
+
+	var extrasSum float64
+	if !usesSaleUnit {
+		var err error
+		extrasSum, err = sumModifierExtras(db, product.ID, item.ModifiersJSON)
+		if err != nil {
+			return 0, 0, err
+		}
+	}
+	return basePrice, extrasSum, nil
+}
+
+// CurrentCatalogPrice precio de catálogo vigente (soles, con extras) de una línea. Los combos no se resuelven aquí.
+func CurrentCatalogPrice(db *gorm.DB, branchID uint, product database.TenantProduct, item SaleItemInput) (float64, error) {
+	base, extras, err := catalogLinePrice(db, branchID, product, item)
+	if err != nil {
+		return 0, err
+	}
+	if item.SaleUnitID != nil && *item.SaleUnitID > 0 {
+		return money.RoundSunat(base + extras), nil
+	}
+	return money.RoundDisplay(base + extras), nil
 }
 
 // sumModifierExtras suma el ExtraPrice real (siempre leído de BD) de las opciones tipo "modifier"
