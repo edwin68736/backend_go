@@ -115,6 +115,10 @@ var SACentralPermissionCatalog = []saPermissionDef{
 	{Module: "announcements", Action: "manage", Label: "Crear, editar, activar y desactivar avisos globales"},
 	{Module: "announcements", Action: "delete", Label: "Eliminar avisos globales"},
 
+	// Catálogo web de la empresa (productos publicados en tukifac.com).
+	{Module: "catalogo_web", Action: "view", Label: "Ver el catálogo web"},
+	{Module: "catalogo_web", Action: "manage", Label: "Publicar productos, fotos, categorías y datos de contacto"},
+
 	{Module: "system", Action: "view_audit", Label: "Ver bitácora de auditoría (pantalla futura)"},
 
 	// Módulo «Gestión de Equipos» (pedidos, envíos, cobros y stock de equipos POS).

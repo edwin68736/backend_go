@@ -479,6 +479,10 @@ func MigrateCentral() error {
 		&EquipProviderLocation{},
 		&EquipProviderEvent{},
 		&EquipNotification{},
+		// Catálogo web de la empresa (vitrina de tukifac.com).
+		&WebCatalogCategory{},
+		&WebCatalogItem{},
+		&WebCatalogSettings{},
 	)
 }
 

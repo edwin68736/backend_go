@@ -14,6 +14,7 @@ import (
 	"tukifac/internal/subscriptions"
 	"tukifac/internal/superadmin/handler"
 	ubigeo "tukifac/internal/ubigeo"
+	"tukifac/internal/webcatalog"
 	"tukifac/pkg/middleware"
 
 	"github.com/gofiber/fiber/v3"
@@ -183,6 +184,7 @@ func RegisterRoutes(app *fiber.App) {
 	// Ajustes del sistema central (nombre, slogan, token_consulta, etc.)
 	ajustes.RegisterRoutes(saAPI)
 	equipos.RegisterRoutes(saAPI)
+	webcatalog.RegisterRoutes(saAPI)
 	appreleases.RegisterRoutes(saAPI)
 	announcements.RegisterRoutes(saAPI)
 

@@ -41,6 +41,7 @@ import (
 	"tukifac/internal/tenantportal"
 	"tukifac/internal/ubigeo"
 	"tukifac/internal/users"
+	"tukifac/internal/webcatalog"
 	"tukifac/pkg/corspolicy"
 	"tukifac/pkg/database"
 	"tukifac/pkg/domains"
@@ -95,6 +96,9 @@ func Setup(app *fiber.App) {
 	}))
 
 	middleware.ApplyRateLimits(app)
+
+	// Vitrina de tukifac.com: pública, solo BD central (antes de resolver el tenant).
+	webcatalog.RegisterPublicRoutes(app)
 
 	// Liveness bajo /api para clientes POS (nginx proxy /api; CORS para Capacitor/Tauri).
 	app.Get("/api/health/live", health.Liveness)
