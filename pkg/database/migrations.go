@@ -434,6 +434,7 @@ func MigrateCentral() error {
 		&SaasSubscriptionEvent{},
 		&SaasTenantProfile{},
 		&SaasTenantNote{},
+		&SaasProspect{},
 		&SaasDocumentPackage{},
 		&SaasTenantDocumentPackage{},
 		&SaasElectronicDocumentUsage{},

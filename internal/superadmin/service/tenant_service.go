@@ -163,7 +163,12 @@ func (s *TenantService) Create(input CreateTenantInput) (tenant *database.Tenant
 	}()
 
 	// 1. Tenant central
-	if err = s.db.Create(tenant).Error; err != nil {
+	// Sin RUC se guarda NULL: el índice único admite varios NULL, pero un solo ''.
+	central := s.db
+	if ruc == "" {
+		central = central.Omit("RUC")
+	}
+	if err = central.Create(tenant).Error; err != nil {
 		return nil, fmt.Errorf("creando tenant central: %w", err)
 	}
 	provisionedID = tenant.ID
@@ -576,10 +581,13 @@ func (s *TenantService) Update(id uint, input database.Tenant) error {
 		"name":    input.Name,
 		"email":   input.Email,
 		"phone":   input.Phone,
-		"ruc":     ruc,
+		"ruc":     nil, // NULL si queda sin RUC (ver Create)
 		"status":  input.Status,
 		"address": input.Address,
 		"ubigeo":  input.Ubigeo,
+	}
+	if ruc != "" {
+		updates["ruc"] = ruc
 	}
 	if newPlan != nil {
 		// Nombre canónico del catálogo, no el que mandó el formulario: así deja de haber

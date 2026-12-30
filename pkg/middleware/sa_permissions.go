@@ -40,6 +40,26 @@ func RequireSAPermission(permission string) fiber.Handler {
 	}
 }
 
+// RequireAnySAPermission deja pasar con cualquiera de los permisos indicados. Para catálogos de
+// solo lectura que necesita más de una pantalla (p. ej. los planes al activar una empresa).
+func RequireAnySAPermission(permissions ...string) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		claims, ok := c.Locals("sa_claims").(*SuperAdminClaims)
+		if !ok || claims == nil {
+			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Sin contexto de autenticación"})
+		}
+		for _, p := range permissions {
+			if HasSAPermission(claims, p) {
+				return c.Next()
+			}
+		}
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+			"error":      "No tienes permiso para esta acción",
+			"permission": strings.Join(permissions, " | "),
+		})
+	}
+}
+
 // HasSAPermission es la misma comprobación que usa RequireSAPermission (bypass exacto de
 // superadmin + saHasPermission), exportada para los pocos casos donde el permiso NO se puede
 // fijar a nivel de ruta y debe resolverse dentro del handler — hoy, únicamente las acciones

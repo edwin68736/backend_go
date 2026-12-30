@@ -46,6 +46,11 @@ var SACentralPermissionCatalog = []saPermissionDef{
 	{Module: "empresas", Action: "change_status", Label: "Bloquear/desbloquear empresas"},
 	{Module: "empresas", Action: "master_access", Label: "Acceso maestro al ERP de una empresa"},
 
+	// Altas: posibles clientes antes de tener sistema.
+	{Module: "prospectos", Action: "view", Label: "Ver prospectos (altas)"},
+	{Module: "prospectos", Action: "manage", Label: "Registrar, editar y descartar prospectos"},
+	{Module: "prospectos", Action: "activate", Label: "Activar un prospecto (crea su empresa)"},
+
 	{Module: "facturador", Action: "view", Label: "Ver configuración de facturador/SUNAT/PSE"},
 	{Module: "facturador", Action: "manage", Label: "Editar configuración de facturador/SUNAT/PSE"},
 	{Module: "facturador", Action: "sync", Label: "Sincronizar empresa con el facturador"},
@@ -152,6 +157,7 @@ var SADefaultRoles = []saDefaultRoleDef{
 		Permissions: []string{
 			"dashboard.view",
 			"empresas.view", "empresas.create", "empresas.update", "empresas.change_status", "empresas.master_access",
+			"prospectos.view", "prospectos.manage", "prospectos.activate",
 			"facturador.view", "facturador.manage", "facturador.sync",
 			"migraciones.view", "migraciones.run", "migraciones.pause", "migraciones.resume", "migraciones.repair", "migraciones.backfill",
 			"planes.view", "planes.create", "planes.update", "planes.change_status", "planes.destroy",

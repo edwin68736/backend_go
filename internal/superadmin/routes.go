@@ -81,6 +81,18 @@ func RegisterRoutes(app *fiber.App) {
 	saAPI.Post("/pse/empresas", middleware.RequireSAPermission("facturador.manage"), tenantHandler.CreatePSEEmpresaAPI)
 	saAPI.Put("/pse/empresas/:id", middleware.RequireSAPermission("facturador.manage"), tenantHandler.UpdatePSEEmpresaAPI)
 	saAPI.Patch("/pse/empresas/:id/toggle", middleware.RequireSAPermission("facturador.manage"), tenantHandler.TogglePSEEmpresaAPI)
+	// Altas: prospectos. Las rutas fijas van antes de /prospects/:id.
+	prospectHandler := handler.NewProspectHandler()
+	saAPI.Get("/prospects", middleware.RequireSAPermission("prospectos.view"), prospectHandler.ListAPI)
+	saAPI.Get("/prospects/options", middleware.RequireSAPermission("prospectos.view"), prospectHandler.OptionsAPI)
+	saAPI.Get("/prospects/duplicates", middleware.RequireSAPermission("prospectos.view"), prospectHandler.DuplicatesAPI)
+	saAPI.Get("/prospects/:id", middleware.RequireSAPermission("prospectos.view"), prospectHandler.GetAPI)
+	saAPI.Post("/prospects", middleware.RequireSAPermission("prospectos.manage"), prospectHandler.CreateAPI)
+	saAPI.Put("/prospects/:id", middleware.RequireSAPermission("prospectos.manage"), prospectHandler.UpdateAPI)
+	saAPI.Post("/prospects/:id/discard", middleware.RequireSAPermission("prospectos.manage"), prospectHandler.DiscardAPI)
+	saAPI.Post("/prospects/:id/restore", middleware.RequireSAPermission("prospectos.manage"), prospectHandler.RestoreAPI)
+	saAPI.Post("/prospects/:id/activate", middleware.RequireSAPermission("prospectos.activate"), prospectHandler.ActivateAPI)
+
 	// Ficha comercial y seguimiento. profile-options va antes de /tenants/:id.
 	saAPI.Get("/tenants/profile-options", middleware.RequireSAPermission("empresas.view"), tenantHandler.ProfileOptionsAPI)
 	saAPI.Get("/tenants/report", middleware.RequireSAPermission("empresas.view"), tenantHandler.ReportAPI)
