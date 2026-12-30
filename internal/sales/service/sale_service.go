@@ -457,6 +457,9 @@ func (s *SaleService) Create(input CreateSaleInput) (*database.TenantSale, error
 	}
 
 	sunatCode := strings.TrimSpace(series.SunatCode)
+	if err := ValidateElectronicLineBases(sunatCode, saleItems); err != nil {
+		return nil, err
+	}
 	if opCode == salecurrency.OpVentasNoDomiciliados && sunatCode != "01" {
 		return nil, errors.New("la operación ventas no domiciliados (0401) solo aplica a facturas (01)")
 	}

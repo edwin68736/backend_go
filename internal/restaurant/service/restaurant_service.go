@@ -1431,6 +1431,10 @@ func (s *RestaurantService) BillTable(input BillInput, taxCfg tax.Config) (*data
 			ModifiersJSON:          item.ModifiersJSON,
 		})
 	}
+	// Antes de reservar correlativo: una línea en 0.00 haría que SUNAT rechace la boleta o factura.
+	if err := salesvc.ValidateElectronicLineBases(seriesRow.SunatCode, saleItems); err != nil {
+		return nil, err
+	}
 	subtotal := calcResult.Subtotal
 	taxAmount := calcResult.TaxAmount
 	total := calcResult.Total
