@@ -123,9 +123,8 @@ func (s *CompanyService) ApplyConfigPatch(patch CompanyConfigPatch) error {
 			updates["currency"] = c
 		}
 	}
-	if patch.TaxRate != nil && *patch.TaxRate > 0 {
-		updates["tax_rate"] = *patch.TaxRate
-	}
+	// patch.TaxRate se ignora: la tasa de IGV solo se cambia desde el panel central
+	// (SaveFiscalMetadataCentral). Se acepta el campo porque las apps instaladas lo siguen enviando.
 	if patch.AdditionalNotes != nil {
 		updates["additional_notes"] = strings.TrimSpace(*patch.AdditionalNotes)
 	}
@@ -199,7 +198,6 @@ func (s *CompanyService) SaveConfig(input database.TenantCompanyConfig) error {
 		"email":                             input.Email,
 		"website":                           input.Website,
 		"currency":                          input.Currency,
-		"tax_rate":                          input.TaxRate,
 		"additional_notes":                  strings.TrimSpace(input.AdditionalNotes),
 		"terms_and_conditions":              strings.TrimSpace(input.TermsAndConditions),
 		"show_terms_conditions":             input.ShowTermsConditions,
@@ -282,23 +280,17 @@ func (s *CompanyService) UpdateWalletQrURL(url string) error {
 	return s.db.Model(&existing).Update("wallet_qr_url", strings.TrimSpace(url)).Error
 }
 
-// SaveSunatConfigTenant guarda solo los campos que el tenant puede editar: IGV, régimen, zona beneficio.
-// sunat_enabled se controla desde el panel central; el tenant no puede activar/desactivar la facturación electrónica.
-func (s *CompanyService) SaveSunatConfigTenant(taxRate float64, igvRegime string, taxBenefitZone bool) error {
+// SaveSunatConfigTenant guarda solo los campos que el tenant puede editar: régimen IGV y zona beneficio.
+// La tasa de IGV (tax_rate), igual que sunat_enabled, se controla desde el panel central.
+func (s *CompanyService) SaveSunatConfigTenant(igvRegime string, taxBenefitZone bool) error {
 	var existing database.TenantCompanyConfig
 	if err := s.db.First(&existing).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 		return errors.New("configure primero los datos generales de la empresa")
-	}
-	switch taxRate {
-	case 18, 10.5:
-	default:
-		taxRate = 18
 	}
 	if igvRegime == "" {
 		igvRegime = "standard"
 	}
 	return s.db.Model(&existing).Updates(map[string]interface{}{
-		"tax_rate":         taxRate,
 		"igv_regime":       igvRegime,
 		"tax_benefit_zone": taxBenefitZone,
 	}).Error

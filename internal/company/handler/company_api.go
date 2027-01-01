@@ -274,19 +274,18 @@ func (h *CompanyHandler) UpdateInvoicingAPI(c fiber.Ctx) error {
 	})
 }
 
-// PUT /api/company/sunat — el tenant solo puede editar: IGV, régimen, zona beneficio.
-// sunat_enabled se controla desde el panel central; el tenant no puede activar/desactivar la facturación electrónica.
+// PUT /api/company/sunat — el tenant solo puede editar: régimen IGV y zona beneficio.
+// La tasa de IGV y sunat_enabled se controlan desde el panel central; un tax_rate enviado se ignora.
 func (h *CompanyHandler) UpdateSunatAPI(c fiber.Ctx) error {
 	var body struct {
-		TaxRate        float64 `json:"tax_rate"`
-		IgvRegime      string  `json:"igv_regime"`
-		TaxBenefitZone bool    `json:"tax_benefit_zone"`
+		IgvRegime      string `json:"igv_regime"`
+		TaxBenefitZone bool   `json:"tax_benefit_zone"`
 	}
 	if err := c.Bind().JSON(&body); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "JSON inválido"})
 	}
 	svc := service.NewCompanyService(db(c))
-	if err := svc.SaveSunatConfigTenant(body.TaxRate, body.IgvRegime, body.TaxBenefitZone); err != nil {
+	if err := svc.SaveSunatConfigTenant(body.IgvRegime, body.TaxBenefitZone); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 	return c.JSON(fiber.Map{"success": true})
