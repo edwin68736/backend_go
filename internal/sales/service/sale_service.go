@@ -353,6 +353,7 @@ func (s *SaleService) Create(input CreateSaleInput) (*database.TenantSale, error
 	if taxCfg.TaxRate == 0 {
 		taxCfg = tax.LoadFromDB(s.db)
 	}
+	taxCfg = taxCfg.ForIssueDate(input.IssueDate)
 
 	// Calcular totales respetando el tipo de afectación SUNAT por ítem
 	var subtotal, taxAmount, total float64
@@ -2706,6 +2707,10 @@ func inferPriceIncludesIgvFromSaleItem(db *gorm.DB, it database.TenantSaleItem, 
 	affType := strings.TrimSpace(it.IgvAffectationType)
 	if affType == "" {
 		affType = "10"
+	}
+	// Se prueba con la tasa con la que se guardó la línea, que puede no ser la vigente de la empresa.
+	if it.TaxRate > 0 {
+		taxCfg.TaxRate = it.TaxRate
 	}
 	storedTotal := money.RoundSunat(it.Total)
 	_, _, withTrue := tax.CalcItem(it.UnitPrice, it.Quantity, it.Discount, affType, true, taxCfg)

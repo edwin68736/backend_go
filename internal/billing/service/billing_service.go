@@ -294,6 +294,7 @@ func (s *BillingService) emitInvoiceDocument(saleID uint, companyCfg *database.T
 	if err != nil {
 		return nil, err
 	}
+	companyTaxRate = tax.Config{TaxRate: companyTaxRate}.ForIssueDate(sale.IssueDate).TaxRate
 	details, err := BuildInvoiceDetailsFromSaleItems(items, companyTaxRate, normUnit)
 	if err != nil {
 		return nil, err

@@ -1196,6 +1196,7 @@ func resolveBillDiscountAmount(subtotalBase float64, input BillInput) float64 {
 
 // BillTable cierra la sesión, genera una venta formal y registra los pagos.
 func (s *RestaurantService) BillTable(input BillInput, taxCfg tax.Config) (*database.TenantSale, error) {
+	taxCfg = taxCfg.ForIssueDate(input.IssueDate)
 	// Reintento de un cobro ya guardado: la mesa ya quedó cerrada/facturada en el primer intento,
 	// así que sin este chequeo el reintento fallaría con "sesión ya cerrada" aunque la venta exista.
 	input.IdempotencyKey = salesvc.NormalizeIdempotencyKey(input.IdempotencyKey)
